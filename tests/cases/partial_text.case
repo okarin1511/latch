@@ -1,0 +1,20 @@
+# free text on partial input: a half-spoken word should read as the next phrase word (prefix credit),
+# not as the slot's text, and a free-text slot never commits until the utterance is final.
+app Notes
+app Safari
+hook new_note | new note about {text:rest} | take a note {text:rest}
+hook web_search | search for {text:rest}
+hook open_app | open {app:appname}
+utt new no
+utt new note ab
+utt new note abo
+utt new note about
+utt new note about th
+utt new note about the launch
+utt new note about the launch 
+final new note about the launch
+utt search fo
+utt search for fl
+final search for flint
+utt take a note c
+final new note the launch

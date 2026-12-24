@@ -32,18 +32,20 @@ final 'set volume to thirty'       volume_set 1.000 COMMIT n=30  |  volume_up 0.
   -> volume_set (1.000; n=30): osascript -e 'set volume output volume 30'
      dry run: not executed
   ... 'new'                        open_app 0.388 app=News  |  quit_app 0.388  |  new_note 0.250
-  ... 'new no'                     new_note 0.500 maybe text=no  |  open_app 0.240  |  quit_app 0.240
-  ... 'new note ab'                new_note 0.750 maybe text=ab  |  open_app 0.283  |  quit_app 0.283
-  ... 'new note about the'         new_note 1.000 COMMIT text=the  |  open_app 0.283  |  quit_app 0.283
-  ... 'new note about the demo on friday' new_note 1.000 COMMIT text=the demo on friday  |  web_search 0.255  |  unmute 0.222
+  ... 'new no'                     new_note 0.412  |  open_app 0.240  |  quit_app 0.240
+  ... 'new note ab'                new_note 0.650 maybe  |  open_app 0.283  |  quit_app 0.283
+  ... 'new note about the'         new_note 0.850 maybe text=the  |  open_app 0.283  |  quit_app 0.283
+  ... 'new note about the demo on friday' new_note 1.000 maybe text=the demo on friday  |  unmute 0.222  |  open_app 0.189
 final 'new note about the demo on friday' new_note 1.000 COMMIT text=the demo on friday  |  web_search 0.255  |  unmute 0.222
   -> new_note (1.000; text=the demo on friday): osascript -e 'tell application "Notes" to make new note with properties {body:"the demo on friday"}'
      dry run: not executed
 ```
 
 "se" could still be System Settings. By "set vol" it's the volume hook. It dips at "thir", because
-half a number word isn't a number yet, and on "thirty" the slot fills and it commits. `latch match` gives the same ranking as a table, with the reason for each
-score:
+half a number word isn't a number yet, and on "thirty" the slot fills and it commits. The note
+never commits while it's being spoken: "ab" counts as the start of "about", not as the note's
+text, and free text can keep growing until the utterance is final. `latch match` gives the same
+ranking as a table, with the reason for each score:
 
 ```
 $ bin/latch match "please open saf"
@@ -186,7 +188,10 @@ the registry belongs to you, not to the checkout. `latch serve` reloads it when 
    denominator. A phrase word with no match earns nothing.
    score = credit / (phrase weight + 0.5 × extra words), always in [0, 1].
 4. Commit at 0.8, suggest at 0.5. A result that leaves a slot unfilled never commits, since its
-   action would have a hole. The "why" column is the DP path.
+   action would have a hole. Neither does a free-text slot before the utterance is final (shown
+   as `{text}:rest(2)...`), and while it's growing, free text can't start right after a phrase
+   word that hasn't been said, and a lone half-spoken word only gets the least prefix credit. So
+   "search for fl" is search text "fl", not "for fl". The "why" column is the DP path.
 
 Phrases with no possible hit are skipped before the DP, which is most of them.
 
@@ -217,7 +222,7 @@ currently say "name X is not defined", which is misleading
 
 200 synthetic hooks (404 phrases) × 1000 noisy utterances (typos, fillers, cut-off words), on an
 Apple M4 Pro on 24 Dec 2026, flintlang at e7ccc1c. Every runtime prints the same checksum line
-(`commits=943 hook_checksum=42049345 score_sum=958.528839`).
+(`commits=943 hook_checksum=42233742 score_sum=957.466339`).
 
 | runtime | utterances/s | per utterance |
 | --- | ---: | ---: |
@@ -284,8 +289,5 @@ outputs must be identical, and they must match the golden files in `tests/expect
   matcher as separators, so a hook can't trigger on Japanese, for example.
 - Matching recomputes the whole ranking on each update. It's microseconds, so I didn't build
   caching across keystrokes.
-- A `{text:rest}` slot commits as soon as one word of text is there, and on a partial it can beat
-  a half-spoken literal ("new note ab" fills text=ab). `serve` only displays, and `run` and
-  `listen` only act on finished utterances, so that's fine for now.
 - `{n:int}` takes up to 9 digits and has no negative numbers ("-5" reads as 5).
 - `shortcut` hooks don't pass slot values to the Shortcut as input.

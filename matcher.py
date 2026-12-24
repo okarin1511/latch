@@ -329,9 +329,10 @@ def relax(reach, cred, ext, par, op, det, src, dst, cv, ev, o, d):
         det[dst] = d
 
 
-def align(s0, m, n, toks, filler, vs, num_len, appc, pt_kind, pt_vid, pt_w, voc,
+def align(s0, m, n, toks, filler, vs, num_len, appc, pt_kind, pt_vid, pt_w, voc, growing, partial,
           reach, cred, ext, par, op, det):
     """Best monotone alignment of phrase tokens s0..s0+m-1 against utterance tokens 0..n-1.
+    growing: the utterance isn't final. partial: also, its last token is still being spoken.
 
     Objective: credit earned minus 0.5 per skipped non-filler utterance token. Ties keep the first
     path found, so the result is deterministic. Returns (credit, extra tokens) of the best path."""
@@ -372,9 +373,16 @@ def align(s0, m, n, toks, filler, vs, num_len, appc, pt_kind, pt_vid, pt_w, voc,
                         for k in range(1, APPK + 1):
                             if j + k <= n and appc[j * APPK + k - 1] > 0.0:
                                 relax(reach, cred, ext, par, op, det, c, nxt + k, cv + appc[j * APPK + k - 1], ev, OP_APP, k)
-                    elif cv > 0.0:
-                        # free text only counts once something before it matched, so "{text}" can't win on its own
-                        relax(reach, cred, ext, par, op, det, c, (i + 1) * w + n, cv + 1.0, ev, OP_TEXT, n - j)
+                    elif cv > 0.0 and (not growing or op[c] != OP_MISS):
+                        # Free text only counts once something before it matched, so "{text}" can't win on its own.
+                        # While the utterance is still growing, free text can't start right after a phrase word
+                        # the speaker hasn't said (yet): "search for fl" must not read "for fl" as the search
+                        # text. And free text that is nothing but a half-spoken word earns only the least
+                        # prefix credit, so "new note ab" reads "ab" as the start of "about".
+                        tc = 1.0
+                        if partial and j == n - 1:
+                            tc = 0.4
+                        relax(reach, cred, ext, par, op, det, c, (i + 1) * w + n, cv + tc, ev, OP_TEXT, n - j)
     last = m * w + n
     return cred[last], ext[last]
 
@@ -397,9 +405,10 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
          app_tok, app_key, app_start, app_len, app_name, n_hooks, top_k):
     """Ranks hooks for every utterance. finals[u] == 0 means utterance u may still be growing, so
     its last token gets prefix credit. Returns flat result lists: per utterance res_count[u] results,
-    each with hook, phrase, score, why, res_holes[r] (slots the best path left unfilled: such a result
-    can't commit, since its action would have a hole) and res_nslots[r] slots (name, value, start,
-    end offsets)."""
+    each with hook, phrase, score, why, res_holes[r] and res_nslots[r] slots (name, value, start,
+    end offsets). res_holes[r] counts what keeps a result from committing whatever its score: slots
+    the best path left unfilled (the action would have a hole), and a free-text slot in an utterance
+    that isn't final yet (the text is still growing)."""
     units = UNITS.split()
     tens = TENS.split()
     maxm = 0
@@ -495,7 +504,7 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
         for p in range(len(ph_start)):
             if ph_w[p] <= 0.0 or not can_score(ph_start[p], ph_len[p], pt_kind, pt_vid, vhit, any_num, any_app):
                 continue
-            cr, ex = align(ph_start[p], ph_len[p], n, toks, filler, vs, num_len, appc, pt_kind, pt_vid, pt_w, voc,
+            cr, ex = align(ph_start[p], ph_len[p], n, toks, filler, vs, num_len, appc, pt_kind, pt_vid, pt_w, voc, finals[u] == 0, partial,
                            reach, cred, ext, par, op, det)
             score = cr / (ph_w[p] + 0.5 * ex)
             h = ph_hook[p]
@@ -510,7 +519,7 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
             p = best_p[h]
             s0 = ph_start[p]
             m = ph_len[p]
-            align(s0, m, n, toks, filler, vs, num_len, appc, pt_kind, pt_vid, pt_w, voc,
+            align(s0, m, n, toks, filler, vs, num_len, appc, pt_kind, pt_vid, pt_w, voc, finals[u] == 0, partial,
                   reach, cred, ext, par, op, det)
             w = n + 1
             steps: list[int] = []
@@ -564,7 +573,11 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
                     tail = len(text)
                     while tail > ends[ntot - 1] and text[tail - 1] in " \t\r\n":
                         tail -= 1
-                    items.append("{" + pt_name[s0 + i] + "}:rest(" + str(ntot - j) + ")")
+                    growing = ""
+                    if finals[u] == 0:
+                        growing = "..."
+                        holes += 1
+                    items.append("{" + pt_name[s0 + i] + "}:rest(" + str(ntot - j) + ")" + growing)
                     slot_name.append(pt_name[s0 + i])
                     slot_val.append(text[starts[j]:tail])
                     slot_start.append(starts[j])

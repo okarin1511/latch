@@ -1,0 +1,36 @@
+utt partial [new no]
+  1. 0.4125        new_note p0 [] new:exact no>note:prefix [about]:missing [{text}]:missing
+  2. 0.2400        open_app p3 [app=Notes] new:extra [open]:missing no>{app}:prefix
+utt partial [new note ab]
+  1. 0.6500 maybe  new_note p0 [] new:exact note:exact ab>about:prefix [{text}]:missing
+  2. 0.2833        open_app p3 [app=Notes] new:extra [open]:missing note>{app}:fuzzy ab:extra
+utt partial [new note abo]
+  1. 0.6750 maybe  new_note p0 [] new:exact note:exact abo>about:prefix [{text}]:missing
+  2. 0.2833        open_app p3 [app=Notes] new:extra [open]:missing note>{app}:fuzzy abo:extra
+utt partial [new note about]
+  1. 0.7500 maybe  new_note p0 [] new:exact note:exact about:exact [{text}]:missing
+  2. 0.2833        open_app p3 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra
+utt partial [new note about th]
+  1. 0.8500 maybe  new_note p0 [text=th] new:exact note:exact about:exact {text}:rest(1)...
+  2. 0.2429        open_app p3 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra th:extra
+utt partial [new note about the launch]
+  1. 1.0000 maybe  new_note p0 [text=the launch] new:exact note:exact about:exact {text}:rest(2)...
+  2. 0.2429        open_app p3 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra the:filler launch:extra
+utt partial [new note about the launch ]
+  1. 1.0000 maybe  new_note p0 [text=the launch] new:exact note:exact about:exact {text}:rest(2)...
+  2. 0.2429        open_app p3 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra the:filler launch:extra
+utt final [new note about the launch]
+  1. 1.0000 COMMIT new_note p0 [text=the launch] new:exact note:exact about:exact {text}:rest(2)
+  2. 0.2429        open_app p3 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra the:filler launch:extra
+utt partial [search fo]
+  1. 0.5304 maybe  web_search p2 [] search:exact fo>for:prefix [{text}]:missing
+utt partial [search for fl]
+  1. 0.7391 maybe  web_search p2 [text=fl] search:exact for:exact {text}:rest(1)...
+utt final [search for flint]
+  1. 1.0000 COMMIT web_search p2 [text=flint] search:exact for:exact {text}:rest(1)
+utt partial [take a note c]
+  1. 0.8182 maybe  new_note p1 [text=c] take:exact a:exact note:exact {text}:rest(1)...
+  2. 0.2833        open_app p3 [app=Notes] take:extra a:filler [open]:missing note>{app}:fuzzy c:extra
+utt final [new note the launch]
+  1. 0.7500 maybe  new_note p0 [text=the launch] new:exact note:exact [about]:missing {text}:rest(2)
+  2. 0.2833        open_app p3 [app=Notes] new:extra [open]:missing note>{app}:fuzzy the:filler launch:extra
