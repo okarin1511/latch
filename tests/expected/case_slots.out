@@ -1,0 +1,14 @@
+utt final [move safari to desktop three]
+  1. 1.0000 COMMIT move_app p0 [app=Safari; n=3] move:exact safari>{app}:exact to:exact desktop:exact three>{n}:int
+  2. 0.2083        pair p2 [b=3] move:extra safari:extra to:filler desktop:extra [swap]:missing [{a}]:missing three>{b}:int [please]:missing
+utt final [park notes on 2 left side]
+  1. 1.0000 COMMIT move_app p1 [app=Notes; n=2; where=left side] park:exact notes>{app}:exact on:exact 2>{n}:int {where}:rest(2)
+  2. 0.1724        pair p2 [a=2] park:extra notes:extra on:extra [swap]:missing 2>{a}:int left:extra side:extra [{b}]:missing [please]:missing
+utt final [swap 4 5 please]
+  1. 1.0000 COMMIT pair p2 [a=4; b=5] swap:exact 4>{a}:int 5>{b}:int please:exact
+  2. 0.3636        move_app p1 [n=4; where=5 please] swap:extra [park]:missing [{app}]:missing [on]:missing 4>{n}:int {where}:rest(2)
+utt partial [move saf]
+  1. 0.3837        move_app p0 [app=Safari] move:exact saf>{app}:prefix [to]:missing [desktop]:missing [{n}]:missing
+utt partial [park notes on twenty one]
+  1. 0.8000 COMMIT move_app p1 [app=Notes; where=twenty one] park:exact notes>{app}:exact on:exact [{n}]:missing {where}:rest(2)
+  2. 0.2083        pair p2 [b=21] park:extra notes:extra on:extra [swap]:missing [{a}]:missing twenty_one>{b}:int [please]:missing

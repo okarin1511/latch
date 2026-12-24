@@ -277,12 +277,9 @@ def prepare(phrases, phrase_hook, app_alias, app_canon):
                     total += w
                 if i == len(text):
                     break
-                # text.find("}", i) would be natural, but Flint's str.find takes no start argument
-                close = text[i:].find("}")
+                close = text.find("}", i)
                 if close < 0:
                     close = len(text)
-                else:
-                    close += i
                 inner = text[i + 1:close]
                 colon = inner.find(":")
                 name = inner.strip()

@@ -1,0 +1,11 @@
+# several slots in one phrase, and a slot right after another: prepare() has to find each closing
+# brace from the right position.
+app Safari
+app Notes
+hook move_app | move {app:appname} to desktop {n:int} | park {app:appname} on {n:int} {where}
+hook pair | swap {a:int}{b:int} please
+final move safari to desktop three
+final park notes on 2 left side
+final swap 4 5 please
+utt move saf
+utt park notes on twenty one
