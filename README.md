@@ -278,8 +278,9 @@ interpreter), and `flint run matcher.py bench 200 10000` vs `python3 matcher.py 
 outputs must be identical, and they must match the golden files in `tests/expected/`.
 
 - `tests/cases/*.case` go through the whole-program native build: ranking, prefix credit, fuzzy
-  and phonetic matches, slot filling (including several slots in one phrase), plus unicode, emoji,
-  fullwidth letters, 20-digit numbers, tabs and empty input.
+  and phonetic matches, slot filling (including several slots in one phrase), free text on partial
+  input ("new note ab" reads "ab" as the start of "about"), plus unicode, emoji, fullwidth letters,
+  20-digit numbers, tabs and empty input.
 - `latch match --json` runs on 45 utterances against `tests/registry.json`, both partial and final.
 - `latch run --dry-run` checks action rendering and escaping, including a shell-injection attempt,
   and that a hook with an unfilled slot doesn't commit.
@@ -291,6 +292,9 @@ outputs must be identical, and they must match the golden files in `tests/expect
 - `latch sync` turns a fixed list of Shortcut names into phrases.
 - `latch serve` answers the same JSON under both, serves the page, rejects a foreign Host header and
   refuses to bind anything but 127.0.0.1.
+- The Skyfall adapter gives the same decisions under both, and the Swift client
+  (`integrations/skyfall/swift/LatchTier.swift`, compiled with `swiftc` when it's there) decodes
+  them into the same steps.
 - The benchmark checksum must match between native and CPython.
 - `matcher_native` checks that the CLI really ran the matcher natively, and `matcher_cpython` that
   the python3 side really didn't. Without them the results would come out identical even if
