@@ -6,7 +6,7 @@
 #   3. latch run --dry-run       (rendering + escaping of actions)
 #   4. destructive confirm       (a harmless probe hook: declined must not run, accepted must)
 #   5. latch listen            (streaming transcript in, decisions out; dry run + refused destructive)
-#   6. latch serve             (API answers, page, Host guard, 127.0.0.1 only)
+#   6. latch serve             (API answers, page, Host guard, 127.0.0.1 only; streamed transcripts)
 #      Skyfall adapter         (same decisions under both; the Swift side decodes them)
 #   7. bench checksum            (same ranking on 300 synthetic utterances, whole-native vs python3)
 cd "$(dirname "$0")/.." || exit 2
@@ -130,6 +130,15 @@ if command -v swiftc >/dev/null 2>&1; then
     echo "FAIL skyfall_swift: LatchTier.swift does not compile"; head -5 "$out/sw/err"; fail=$((fail + 1)); n=$((n + 1))
   fi
 fi
+
+# streaming into serve: both whisper-stream fixtures go through listen --serve, and an /api/events
+# listener must see every update listen showed, in order; plus the transcript endpoint's guards
+: > "$out/e.flint"; : > "$out/e.py"
+for f in whisper_sliding whisper_vad; do
+  "$PY" tests/stream_check.py 18465 $R tests/fixtures/$f.txt >> "$out/e.flint" 2>&1
+  LATCH_CPYTHON=1 "$PY" tests/stream_check.py 18465 $R tests/fixtures/$f.txt >> "$out/e.py" 2>&1
+done
+check serve_stream "$out/e.flint" "$out/e.py"
 
 "$FLINT" run matcher.py bench 50 300 > "$out/b.flint" 2>&1
 "$PY" matcher.py bench 50 300 > "$out/b.py" 2>&1

@@ -1,0 +1,33 @@
+starts: True
+listen showed 12 updates (4 final); the live view got 12
+1   ... 'Open' stream open_app 0.500 suggest 
+2   ... 'Open Safari.' stream open_app 1.000 commit 
+3 final 'Open Safari.' stream open_app 1.000 commit 
+4   ... 'Set the' stream volume_set 0.303 low 
+5   ... 'Set the volume to' stream volume_set 0.697 suggest 
+6 final 'Set the volume to 30.' stream volume_set 1.000 commit 
+7   ... 'New note' stream new_note 0.500 suggest 
+8   ... 'New note about the' stream new_note 0.850 suggest the text is still growing
+9 final 'New note about the launch plan.' stream new_note 1.000 commit 
+10   ... "What's the" stream what_time 0.212 low 
+11   ... 'What time is it?' stream what_time 1.000 commit 
+12 final 'What time is it?' stream what_time 1.000 commit 
+text/plain post: 415
+cross-site origin: 403
+bad body: 400
+same-origin json: 200
+starts: True
+listen showed 9 updates (4 final); the live view got 9
+1   ... 'Open Safari.' stream open_app 1.000 commit 
+2 final 'Open Safari.' stream open_app 1.000 commit 
+3   ... 'Set the volume to 30.' stream volume_set 1.000 commit 
+4 final 'Set the volume to 30.' stream volume_set 1.000 commit 
+5   ... 'New note about' stream new_note 0.750 suggest 
+6   ... 'New note about the launch plan.' stream new_note 1.000 suggest the text is still growing
+7 final 'New note about the launch plan.' stream new_note 1.000 commit 
+8   ... 'What time is it?' stream what_time 1.000 commit 
+9 final 'What time is it?' stream what_time 1.000 commit 
+text/plain post: 415
+cross-site origin: 403
+bad body: 400
+same-origin json: 200

@@ -2,7 +2,7 @@
 
   latch match "<text>" [--final] [--json] [-k N]   rank hooks for a (partial) transcript; "-" reads lines from stdin
   latch run "<text>" [--dry-run]                    execute the top hook if it scores >= 0.8
-  latch listen [--dry-run] [--final-lines]          follow a streaming transcript on stdin, run hooks on final
+  latch listen [--dry-run] [--serve ADDR]           follow a streaming transcript on stdin, run hooks on final
   latch serve [-addr 127.0.0.1:8060]                live decision view (display only, never executes)
   latch demo [--force]                              write a demo registry of harmless hooks
   latch sync [--dry-run]                            add your macOS Shortcuts as suggested hooks
@@ -22,10 +22,12 @@ import shlex
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import matcher
 
@@ -577,8 +579,31 @@ def listen_line(r, final):
     return f"{head:<34} " + ("  |  ".join(parts) if parts else "no candidates")
 
 
+class Forwarder:
+    """Posts every transcript update to a running `latch serve`, so its live view follows the speech.
+    Display only on that side. A server that isn't there costs one warning, not the session."""
+
+    def __init__(self, addr):
+        host, _, port = addr.rpartition(":")
+        if host not in ("127.0.0.1", "localhost") or not port.isdigit():
+            raise LatchError(f"--serve takes 127.0.0.1:PORT (got {addr!r})")
+        self.url = f"http://127.0.0.1:{port}/api/transcript"
+        self.warned = False
+
+    def send(self, text, final, front):
+        body = json.dumps({"text": text, "final": final, "front": front}).encode()
+        req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(req, timeout=1).read()
+        except OSError as e:
+            if not self.warned:
+                sys.stderr.write(f"latch: can't reach latch serve at {self.url} ({e}); carrying on without it\n")
+                self.warned = True
+
+
 def cmd_listen(a):
     eng = engine_for(a.registry)
+    forward = Forwarder(a.serve) if a.serve else None
     eng.rank("", False)  # load (or compile) the native matcher before the first word
     live = sys.stdout.isatty()
     ask = tty_asker(not a.no_tty)
@@ -592,6 +617,8 @@ def cmd_listen(a):
                 continue
             shown = None if final else text
             front = front_for(a, eng)
+            if forward:
+                forward.send(text, final, a.front if a.front is not None else (detect_front() if eng.scoped else None))
             r = eng.rank(text, final, a.k, front)
             line = listen_line(r, final)
             if live:
@@ -766,6 +793,10 @@ class Server:
         self.engine = None
         self.error = None
         self.html = open(HTML_PATH, "rb").read()
+        self.lock = threading.Lock()
+        self.changed = threading.Condition(self.lock)
+        self.events = []  # (seq, json) of streamed transcript updates, newest last
+        self.seq = 0
 
     def current(self):
         """The engine for the registry as it is now; reloads when the file changes."""
@@ -773,13 +804,45 @@ class Server:
             m = os.stat(self.path).st_mtime_ns
         except OSError:
             m = -1
-        if m != self.mtime:
-            self.mtime = m
-            try:
-                self.engine, self.error = engine_for(self.path), None
-            except LatchError as e:
-                self.engine, self.error = None, str(e)
-        return self.engine
+        with self.lock:
+            if m != self.mtime:
+                self.mtime = m
+                try:
+                    self.engine, self.error = engine_for(self.path), None
+                except LatchError as e:
+                    self.engine, self.error = None, str(e)
+            return self.engine
+
+    def ranking(self, text, final, front):
+        eng = self.current()
+        if eng is None:
+            return {"error": self.error}
+        t0 = time.perf_counter()
+        body = eng.rank(text, final, 6, front_identity(front))
+        body["elapsed_us"] = round((time.perf_counter() - t0) * 1e6, 1)
+        body["final"] = final
+        body["runtime"] = matcher_runtime()
+        body["registry"] = self.path
+        body["hooks"] = len(eng.hooks)
+        if front is not None:
+            body["front"] = front
+        return body
+
+    def publish(self, body):
+        """Hands a streamed update to every /api/events listener."""
+        with self.changed:
+            self.seq += 1
+            body["seq"] = self.seq
+            self.events.append((self.seq, json.dumps(body, ensure_ascii=False)))
+            del self.events[:-200]  # a slow listener skips ahead rather than holding memory
+            self.changed.notify_all()
+
+    def wait(self, after, timeout):
+        """Events newer than seq after, waiting up to timeout seconds for one."""
+        with self.changed:
+            if not self.events or self.events[-1][0] <= after:
+                self.changed.wait(timeout)
+            return [e for e in self.events if e[0] > after]
 
 
 def make_handler(srv, allowed_hosts):
@@ -806,19 +869,59 @@ def make_handler(srv, allowed_hosts):
                 q = urllib.parse.parse_qs(url.query)
                 text = q.get("q", [""])[0][:2000]
                 final = q.get("final", ["0"])[0] == "1"
-                eng = srv.current()
-                if eng is None:
-                    body = {"error": srv.error}
-                else:
-                    t0 = time.perf_counter()
-                    body = eng.rank(text, final, 6)
-                    body["elapsed_us"] = round((time.perf_counter() - t0) * 1e6, 1)
-                    body["final"] = final
-                    body["runtime"] = matcher_runtime()
-                    body["registry"] = srv.path
-                    body["hooks"] = len(eng.hooks)
+                front = q.get("front", [None])[0]
+                body = srv.ranking(text, final, front)
                 return self.send(200, json.dumps(body, ensure_ascii=False).encode(), "application/json")
+            if url.path == "/api/events":
+                return self.events()
             return self.send(404, b"not found\n", "text/plain")
+
+        def events(self):
+            """Server-sent events: one "data:" line per streamed transcript update."""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            last = srv.seq
+            try:
+                self.wfile.write(b": connected\n\n")
+                self.wfile.flush()
+                while True:
+                    batch = srv.wait(last, 15)
+                    for seq, data in batch:
+                        self.wfile.write(f"id: {seq}\ndata: {data}\n\n".encode())
+                        last = seq
+                    if not batch:
+                        self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+            except OSError:
+                return  # the listener went away
+
+        def do_POST(self):
+            # Display-only input from a transcript stream (latch listen --serve). A web page could POST
+            # here too; requiring JSON forces a CORS preflight, which this server never answers, and a
+            # browser's cross-site Origin is refused outright.
+            if self.headers.get("Host", "") not in allowed_hosts:
+                return self.send(403, b"forbidden host\n", "text/plain")
+            origin = self.headers.get("Origin")
+            if origin is not None and urllib.parse.urlsplit(origin).netloc not in allowed_hosts:
+                return self.send(403, b"forbidden origin\n", "text/plain")
+            if urllib.parse.urlsplit(self.path).path != "/api/transcript":
+                return self.send(404, b"not found\n", "text/plain")
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                return self.send(415, b"send application/json\n", "text/plain")
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                obj = json.loads(self.rfile.read(min(n, 65536)) or b"null")
+            except (ValueError, json.JSONDecodeError):
+                obj = None
+            if not isinstance(obj, dict) or not isinstance(obj.get("text"), str):
+                return self.send(400, b'expected {"text": ..., "final": ...}\n', "text/plain")
+            front = obj.get("front") if isinstance(obj.get("front"), str) else None
+            body = srv.ranking(obj["text"][:2000], bool(obj.get("final")), front)
+            body["source"] = "stream"
+            srv.publish(body)
+            return self.send(200, json.dumps(body, ensure_ascii=False).encode(), "application/json")
 
     return Handler
 
@@ -837,7 +940,8 @@ def cmd_serve(a):
     if srv.current() is None:
         raise LatchError(srv.error)
     srv.engine.rank("open", False)  # compile the matcher before the first keystroke
-    httpd = HTTPServer((host, port), make_handler(srv, {f"127.0.0.1:{port}", f"localhost:{port}"}))
+    httpd = ThreadingHTTPServer((host, port), make_handler(srv, {f"127.0.0.1:{port}", f"localhost:{port}"}))
+    httpd.daemon_threads = True  # open /api/events streams don't keep the process alive
     print(f"latch serve: http://127.0.0.1:{port}/  ({len(srv.engine.hooks)} hooks from {a.registry}; "
           f"matcher {matcher_runtime()}; display only, nothing is executed)", flush=True)
     try:
@@ -868,6 +972,7 @@ def main(argv):
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--final-lines", action="store_true", help="every plain line is a finished utterance")
     p.add_argument("-k", type=int, default=matcher.TOPK, help="candidates to show")
+    p.add_argument("--serve", metavar="127.0.0.1:PORT", help="also stream every update to that latch serve's live view")
     p.add_argument("--no-tty", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--front", metavar="APP", help="frontmost app for scoped hooks (name and/or bundle id, comma-separated; default: ask macOS)")
     p = sub.add_parser("serve", help="live decision view on 127.0.0.1")
