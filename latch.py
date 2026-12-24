@@ -314,37 +314,48 @@ def confirm(prompt):
     return answer.strip().lower() in ("y", "yes")
 
 
-def cmd_run(a):
-    eng = engine_for(a.registry)
-    r = eng.rank(a.text, True, 2)
+def choose(eng, text):
+    """(hook, top result) for a finished utterance if exactly one hook commits, else (None, reason)."""
+    r = eng.rank(text, True, 2)
     res = r["results"]
     if not res or res[0]["score"] < matcher.COMMIT:
         best = f" (best: {res[0]['hook']} at {res[0]['score']:.3f})" if res else ""
-        print(f"latch: no hook reaches {matcher.COMMIT} for {a.text!r}{best}; nothing run")
-        return 1
+        return None, f"no hook reaches {matcher.COMMIT} for {text!r}{best}; nothing run"
     top = res[0]
     if len(res) > 1 and res[1]["score"] >= matcher.COMMIT and res[1]["score"] == top["score"]:
-        print(f"latch: {top['hook']} and {res[1]['hook']} tie at {top['score']:.3f}; refusing to guess")
-        return 1
-    hook = next(h for h in eng.hooks if h["id"] == top["hook"])
+        return None, f"{top['hook']} and {res[1]['hook']} tie at {top['score']:.3f}; refusing to guess"
+    return next(h for h in eng.hooks if h["id"] == top["hook"]), top
+
+
+def execute(hook, top, dry_run, ask, stdin=None):
+    """Runs a chosen hook (or describes it, for a dry run). ask(prompt) confirms destructive hooks."""
     argv, shown = render(hook, top["slots"])
     slots = ", ".join(f"{k}={v}" for k, v in top["slots"].items())
     print(f"{top['hook']} ({top['score']:.3f}{'; ' + slots if slots else ''}): {shown}")
-    if a.dry_run:
+    if dry_run:
         print("dry run: not executed" + (" (destructive: would ask y/N first)" if hook["destructive"] else ""))
         return 0
-    if hook["destructive"] and not confirm(f"{top['hook']} is marked destructive. Run it? [y/N] "):
+    if hook["destructive"] and not ask(f"{top['hook']} is marked destructive. Run it? [y/N] "):
         print("not run")
         return 1
     sys.stdout.flush()
     try:
-        p = subprocess.run(argv, timeout=60)
+        p = subprocess.run(argv, timeout=60, stdin=stdin)
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"latch: {top['hook']} failed: {e}")
         return 1
     if p.returncode != 0:
         print(f"latch: {top['hook']} exited with {p.returncode}")
     return p.returncode
+
+
+def cmd_run(a):
+    eng = engine_for(a.registry)
+    hook, top = choose(eng, a.text)
+    if hook is None:
+        print(f"latch: {top}")
+        return 1
+    return execute(hook, top, a.dry_run, confirm)
 
 
 DEMO = {
