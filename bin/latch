@@ -12,7 +12,7 @@ if [ -n "$LATCH_CPYTHON" ] || [ -z "$flint" ]; then
   exec "${PYTHON:-python3}" "$here/latch.py" "$@"
 fi
 # Hybrid mode builds the native matcher against the running interpreter's headers. Without
-# Python.h it silently stays in Python, so pick an interpreter that has them.
+# Python.h everything stays in Python (Flint warns), so pick an interpreter that has them.
 if [ -z "$FLINT_PYTHON" ]; then
   for py in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
     if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import os, sys, sysconfig; sys.exit(not os.path.exists(os.path.join(sysconfig.get_paths()["include"], "Python.h")))' 2>/dev/null; then
