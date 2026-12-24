@@ -7,6 +7,7 @@
 #   4. destructive confirm       (a harmless probe hook: declined must not run, accepted must)
 #   5. latch listen            (streaming transcript in, decisions out; dry run + refused destructive)
 #   6. latch serve             (API answers, page, Host guard, 127.0.0.1 only)
+#      Skyfall adapter         (same decisions under both; the Swift side decodes them)
 #   7. bench checksum            (same ranking on 300 synthetic utterances, whole-native vs python3)
 cd "$(dirname "$0")/.." || exit 2
 FLINT="${FLINT:-$(command -v flint)}"
@@ -95,6 +96,26 @@ check sync_dry "$out/s.flint" "$out/s.py"
 "$PY" tests/serve_check.py 18460 $R > "$out/v.flint" 2>&1
 LATCH_CPYTHON=1 "$PY" tests/serve_check.py 18460 $R > "$out/v.py" 2>&1
 check serve "$out/v.flint" "$out/v.py"
+
+# Skyfall adapter: the same decisions under both (timings dropped), and, when swiftc is around, the
+# Swift side decodes them into the same steps.
+norm='import json,sys
+for l in sys.stdin:
+    d=json.loads(l)
+    if d.get("decision"): d["decision"].pop("timings")
+    print(json.dumps(d, ensure_ascii=False, sort_keys=True))'
+"$FLINT" run integrations/skyfall/latch_skyfall.py --registry $R decide - < tests/skyfall_tasks.txt 2>&1 | "$PY" -c "$norm" > "$out/k.flint"
+LATCH_CPYTHON=1 "$PY" integrations/skyfall/latch_skyfall.py --registry $R decide - < tests/skyfall_tasks.txt 2>&1 | "$PY" -c "$norm" > "$out/k.py"
+check skyfall_adapter "$out/k.flint" "$out/k.py"
+if command -v swiftc >/dev/null 2>&1; then
+  mkdir -p "$out/sw" && cp tests/skyfall_decode.swift "$out/sw/main.swift"
+  if swiftc integrations/skyfall/swift/LatchTier.swift "$out/sw/main.swift" -o "$out/sw/decode" 2> "$out/sw/err"; then
+    "$out/sw/decode" < "$out/k.flint" > "$out/s1"; "$out/sw/decode" < "$out/k.py" > "$out/s2"
+    check skyfall_swift "$out/s1" "$out/s2"
+  else
+    echo "FAIL skyfall_swift: LatchTier.swift does not compile"; head -5 "$out/sw/err"; fail=$((fail + 1)); n=$((n + 1))
+  fi
+fi
 
 "$FLINT" run matcher.py bench 50 300 > "$out/b.flint" 2>&1
 "$PY" matcher.py bench 50 300 > "$out/b.py" 2>&1

@@ -1,0 +1,9 @@
+latch: open_app (open {app:appname}) p=1.0 confirm=false: open Safari [com.apple.Safari]
+latch: open_app (launch {app:appname}) p=0.925 confirm=false: open Calculator [com.apple.calculator]
+latch: volume_set (set volume to {n:int}) p=1.0 confirm=false: run_hook volume_set osascript ["osascript", "-e", "set volume output volume 30"]
+latch: web_search (search for {text:rest}) p=1.0 confirm=false: open_url https://duckduckgo.com/?q=flint%20compiler
+latch: quit_app (quit {app:appname}) p=1.0 confirm=true: run_hook quit_app osascript ["osascript", "-e", "tell application \"Spotify\" to quit"]
+latch: new_note (new note about {text:rest}) p=1.0 confirm=false: run_hook new_note osascript ["osascript", "-e", "tell application \"Notes\" to make new note with properties {body:\"the launch plan\"}"]
+cascade
+cascade
+cascade
