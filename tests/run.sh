@@ -6,7 +6,8 @@
 #   3. latch run --dry-run       (rendering + escaping of actions)
 #   4. destructive confirm       (a harmless probe hook: declined must not run, accepted must)
 #   5. latch listen            (streaming transcript in, decisions out; dry run + refused destructive)
-#   6. bench checksum            (same ranking on 300 synthetic utterances, whole-native vs python3)
+#   6. latch serve             (API answers, page, Host guard, 127.0.0.1 only)
+#   7. bench checksum            (same ranking on 300 synthetic utterances, whole-native vs python3)
 cd "$(dirname "$0")/.." || exit 2
 FLINT="${FLINT:-$(command -v flint)}"
 [ -n "$FLINT" ] || { echo "set FLINT to the flint binary"; exit 2; }
@@ -79,6 +80,11 @@ check listen "$out/l.flint" "$out/l.py"
 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.flint" 2>&1
 LATCH_CPYTHON=1 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.py" 2>&1
 check sync_dry "$out/s.flint" "$out/s.py"
+
+# serve: the JSON API, the page, the Host-header guard, and the refusal to bind anything but 127.0.0.1
+"$PY" tests/serve_check.py 18460 $R > "$out/v.flint" 2>&1
+LATCH_CPYTHON=1 "$PY" tests/serve_check.py 18460 $R > "$out/v.py" 2>&1
+check serve "$out/v.flint" "$out/v.py"
 
 "$FLINT" run matcher.py bench 50 300 > "$out/b.flint" 2>&1
 "$PY" matcher.py bench 50 300 > "$out/b.py" 2>&1

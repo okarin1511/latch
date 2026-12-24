@@ -164,6 +164,8 @@ outputs must be identical, and they must match the golden files in `tests/expect
   prefix credit, fuzzy and phonetic matches, slot filling, plus unicode, emoji, fullwidth letters,
   20-digit numbers, tabs and empty input.
 - `latch match --json` runs on 45 utterances against `tests/registry.json`, both partial and final.
+- `latch serve` answers the same JSON under both, serves the page, rejects a foreign Host header and
+  refuses to bind anything but 127.0.0.1.
 - `latch run --dry-run` checks action rendering and escaping, including a shell-injection attempt.
 - The destructive-confirm check uses a harmless `echo` probe hook. "n" or empty input must not
   run it; "y" must.
