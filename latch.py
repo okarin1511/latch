@@ -212,7 +212,7 @@ class Engine:
         return self.rank_many([text], final, top_k)[0]
 
     def unpack(self, texts, folded, res):
-        count, hook, phrase, score, why, nslots, sname, sval, sstart, send = res
+        count, hook, phrase, score, why, nslots, holes, sname, sval, sstart, send = res
         out, r, s = [], 0, 0
         for u, text in enumerate(texts):
             ftext, src = folded[u]
@@ -230,8 +230,8 @@ class Engine:
                     slots[sname[s]] = val
                     s += 1
                 sc = score[r]
-                rows.append({"hook": h["id"], "score": round(sc, 4), "decision":
-                             "commit" if sc >= matcher.COMMIT else "suggest" if sc >= matcher.SUGGEST else "low",
+                rows.append({"hook": h["id"], "score": round(sc, 4),
+                             "decision": ("low", "suggest", "commit")[matcher.decision(sc, holes[r])],
                              "phrase": self.phrases[phrase[r]],
                              "slots": slots, "why": why[r].split(" ") if why[r] else [],
                              "kind": h["kind"], "destructive": h["destructive"]})
@@ -319,11 +319,14 @@ def choose(eng, text):
     """(hook, top result) for a finished utterance if exactly one hook commits, else (None, reason)."""
     r = eng.rank(text, True, 2)
     res = r["results"]
-    if not res or res[0]["score"] < matcher.COMMIT:
+    if not res or res[0]["decision"] != "commit":
         best = f" (best: {res[0]['hook']} at {res[0]['score']:.3f})" if res else ""
+        if res and res[0]["score"] >= matcher.COMMIT:
+            best = f" ({res[0]['hook']} scores {res[0]['score']:.3f} but has an unfilled slot)"
+            return None, f"no hook commits for {text!r}{best}; nothing run"
         return None, f"no hook reaches {matcher.COMMIT} for {text!r}{best}; nothing run"
     top = res[0]
-    if len(res) > 1 and res[1]["score"] >= matcher.COMMIT and res[1]["score"] == top["score"]:
+    if len(res) > 1 and res[1]["decision"] == "commit" and res[1]["score"] == top["score"]:
         return None, f"{top['hook']} and {res[1]['hook']} tie at {top['score']:.3f}; refusing to guess"
     return next(h for h in eng.hooks if h["id"] == top["hook"]), top
 

@@ -397,7 +397,9 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
          app_tok, app_key, app_start, app_len, app_name, n_hooks, top_k):
     """Ranks hooks for every utterance. finals[u] == 0 means utterance u may still be growing, so
     its last token gets prefix credit. Returns flat result lists: per utterance res_count[u] results,
-    each with hook, phrase, score, why, and res_nslots[r] slots (name, value, start, end offsets)."""
+    each with hook, phrase, score, why, res_holes[r] (slots the best path left unfilled: such a result
+    can't commit, since its action would have a hole) and res_nslots[r] slots (name, value, start,
+    end offsets)."""
     units = UNITS.split()
     tens = TENS.split()
     maxm = 0
@@ -410,6 +412,7 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
     res_score: list[float] = []
     res_why: list[str] = []
     res_nslots: list[int] = []
+    res_holes: list[int] = []
     slot_name: list[str] = []
     slot_val: list[str] = []
     slot_start: list[int] = []
@@ -517,6 +520,7 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
                 c = par[c]
             items: list[str] = []
             nslots = 0
+            holes = 0
             for s in range(len(steps) - 1, -1, -1):
                 c = steps[s]
                 o = op[c]
@@ -531,6 +535,7 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
                         items.append("[" + pt_name[t] + "]:missing")
                     else:
                         items.append("[{" + pt_name[t] + "}]:missing")
+                        holes += 1
                 elif o == OP_LIT:
                     word = voc[pt_vid[s0 + i]]
                     if d == EXACT:
@@ -570,9 +575,20 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
             res_score.append(best[h])
             res_why.append(" ".join(items))
             res_nslots.append(nslots)
+            res_holes.append(holes)
             count += 1
         res_count.append(count)
-    return res_count, res_hook, res_phrase, res_score, res_why, res_nslots, slot_name, slot_val, slot_start, slot_end
+    return (res_count, res_hook, res_phrase, res_score, res_why, res_nslots, res_holes,
+            slot_name, slot_val, slot_start, slot_end)
+
+
+def decision(score, holes):
+    """2 commit, 1 suggest, 0 low. A result with an unfilled slot never commits."""
+    if score >= COMMIT and holes == 0:
+        return 2
+    if score >= SUGGEST:
+        return 1
+    return 0
 
 
 # ---------------------------------------------------------------- synthetic benchmark data
@@ -657,7 +673,7 @@ def synth(nhooks, nutts, seed):
 # ---------------------------------------------------------------- standalone drivers
 
 def show_results(utts, finals, ids, res):
-    res_count, res_hook, res_phrase, res_score, res_why, res_nslots, slot_name, slot_val, slot_start, slot_end = res
+    res_count, res_hook, res_phrase, res_score, res_why, res_nslots, res_holes, slot_name, slot_val, slot_start, slot_end = res
     r = 0
     s = 0
     for u in range(len(utts)):
@@ -668,9 +684,10 @@ def show_results(utts, finals, ids, res):
         for k in range(res_count[u]):
             sc = res_score[r]
             mark = "      "
-            if sc >= COMMIT:
+            d = decision(sc, res_holes[r])
+            if d == 2:
                 mark = "COMMIT"
-            elif sc >= SUGGEST:
+            elif d == 1:
                 mark = "maybe "
             slots: list[str] = []
             for q in range(res_nslots[r]):

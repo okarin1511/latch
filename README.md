@@ -107,7 +107,8 @@ the registry belongs to you, not to the checkout.
    ("please", "can you", "the") can be skipped for free. Any other skipped word costs 0.5 in the
    denominator. A phrase word with no match earns nothing.
    score = credit / (phrase weight + 0.5 × extra words), always in [0, 1].
-4. Commit at 0.8, suggest at 0.5. The "why" column is the DP path.
+4. Commit at 0.8, suggest at 0.5. A result that leaves a slot unfilled never commits, since its
+   action would have a hole. The "why" column is the DP path.
 
 Phrases with no possible hit are skipped before the DP, which is most of them.
 

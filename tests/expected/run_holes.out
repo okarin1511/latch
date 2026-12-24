@@ -1,0 +1,7 @@
+park (1.000; app=Notes, n=2, where=left side): /bin/sh -c 'echo park Notes on 2 at '"'"'left side'"'"''
+dry run: not executed
+exit 0
+latch: no hook commits for 'park notes on desktop two' (park scores 0.833 but has an unfilled slot); nothing run
+exit 1
+latch: no hook commits for 'park notes on desktop left side' (park scores 0.833 but has an unfilled slot); nothing run
+exit 1

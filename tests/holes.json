@@ -1,0 +1,8 @@
+{
+  "scan_apps": false,
+  "apps": {"notes": "Notes"},
+  "hooks": [
+    {"id": "park", "kind": "shell", "action": "echo park {app} on {n} at {where}", "destructive": false,
+     "phrases": ["park {app:appname} on desktop {n:int} {where}"]}
+  ]
+}

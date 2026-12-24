@@ -52,6 +52,14 @@ while IFS= read -r line; do
 done < tests/run_cases.txt
 check run_dry "$out/r.flint" "$out/r.py"
 
+# a hook that scores >= 0.8 with a slot left unfilled must not commit (its action would have a hole)
+: > "$out/h.flint"; : > "$out/h.py"
+for line in "park notes on desktop 2 left side" "park notes on desktop two" "park notes on desktop left side"; do
+  bin/latch --registry tests/holes.json run --dry-run "$line" >> "$out/h.flint" 2>&1; echo "exit $?" >> "$out/h.flint"
+  LATCH_CPYTHON=1 bin/latch --registry tests/holes.json run --dry-run "$line" >> "$out/h.py" 2>&1; echo "exit $?" >> "$out/h.py"
+done
+check run_holes "$out/h.flint" "$out/h.py"
+
 for ans in n y ""; do
   echo "$ans" | bin/latch --registry $R run "run the probe answer=$ans" >> "$out/c.flint" 2>&1; echo "exit $?" >> "$out/c.flint"
   echo "$ans" | LATCH_CPYTHON=1 bin/latch --registry $R run "run the probe answer=$ans" >> "$out/c.py" 2>&1; echo "exit $?" >> "$out/c.py"
