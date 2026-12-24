@@ -145,10 +145,10 @@ from Python to native lists, about 26 µs here even with nothing to score. That'
 a single-utterance call. Batching avoids it. A long-running process like `latch serve` could avoid
 it too if the registry could stay native between calls, which Flint can't do yet.
 
-The other catch is startup. Under Flint, a `latch match` process takes about 0.23 s wall time,
-against about 0.05 s on python3. Most of the difference is Flint re-running its compiler front end
-for every hybrid function on every start, even when the compiled extension is already cached.
-The decision itself takes 60–140 µs.
+Startup used to be the other catch: a `latch match` process took about 0.23 s under Flint against
+0.05 s on python3. Flint now runs hybrid mode in the same interpreter instead of starting a second
+one, and it's about 0.08 s against 0.06 s. The first run after Flint itself changes still
+recompiles the matcher, which takes a few seconds. The decision itself takes 60–140 µs.
 
 Run them yourself: `bin/latch bench`, `LATCH_CPYTHON=1 bin/latch bench`, and
 `flint run matcher.py bench 200 10000` vs `python3 matcher.py bench 200 10000`.
