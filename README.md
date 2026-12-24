@@ -77,8 +77,10 @@ to it. latch moves that tier outside the agent:
 
 It doesn't care which agent you use. Anything that produces transcript text can pipe it into
 `latch listen` or call `latch match --json`. The integration I'd like to try next is latch as
-Skyfall's external rules tier: Skyfall asks latch first and only goes to its router when nothing
-commits. I haven't written any Skyfall integration yet.
+Skyfall's external rules tier: Skyfall asks latch first and only goes to its own cascade when
+nothing commits. [`integrations/skyfall/`](integrations/skyfall/) is a working prototype of that.
+It has the latch side, the Swift client Skyfall would call before `cascadeRules`, and the JSON
+contract, shaped like Skyfall's own decisions. I haven't patched Skyfall itself.
 
 ## Quickstart
 
@@ -296,7 +298,8 @@ outputs must be identical, and they must match the golden files in `tests/expect
 ## Limits
 
 - No microphone or speech recognition of its own. Pipe transcripts in.
-- No Skyfall integration. The external rules tier is a proposal only.
+- The Skyfall integration is a prototype next to Skyfall, not a patch to it
+  ([integrations/skyfall](integrations/skyfall/README.md#not-done)).
 - macOS only.
 - No hook-editing UI. The JSON file is the interface.
 - English only: the filler and number words are English. Text that isn't Latin script reaches the
