@@ -1,0 +1,46 @@
+  ... 'o'                          unmute 0.325  |  open_app 0.263  |  downloads 0.263
+  ... 'open'                       open_app 0.500 maybe  |  downloads 0.500
+  ... 'open s'                     open_app 0.750 maybe app=Slack  |  downloads 0.400  |  quit_app 0.200
+  ... 'open saf'                   open_app 0.825 COMMIT app=Safari  |  downloads 0.400  |  quit_app 0.260
+  ... 'open safari'                open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
+final 'open safari'                open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
+  -> open_app (1.000; app=Safari): open -a Safari
+     dry run: not executed
+  ... 'set'                        volume_set 0.303  |  open_app 0.294  |  quit_app 0.294
+  ... 'set vol'                    volume_set 0.500 maybe  |  volume_up 0.260  |  volume_down 0.260
+  ... 'set volume to thir'         volume_set 0.605 maybe  |  volume_up 0.333  |  volume_down 0.333
+  ... 'set volume to thirty'       volume_set 1.000 COMMIT n=30  |  volume_up 0.333  |  volume_down 0.333
+  ... 'new note'                   new_note 0.500 maybe text=note  |  open_app 0.320  |  quit_app 0.320
+  ... 'new note about the'         new_note 1.000 COMMIT text=the  |  open_app 0.283  |  quit_app 0.283
+final 'new note about the launch plan' new_note 1.000 COMMIT text=the launch plan  |  probe 0.271  |  web_search 0.255
+  -> new_note (1.000; text=the launch plan): osascript -e 'tell application "Notes" to make new note with properties {body:"the launch plan"}'
+     dry run: not executed
+final 'quit spotify'               quit_app 1.000 COMMIT app=Spotify  |  open_app 0.400  |  mute 0.340
+  -> quit_app (1.000; app=Spotify): osascript -e 'tell application "Spotify" to quit'
+     dry run: not executed (destructive: would ask y/N first)
+final 'run the probe'              probe 0.697 maybe word=probe  |  web_search 0.317  |  mute 0.091
+  -> no hook reaches 0.8 for 'run the probe' (best: probe at 0.697); nothing run
+latch: skipping a line that isn't {"text": ..., "final": ...}: '{not json'
+  ... 'banana'                     no candidates
+final 'banana'                     no candidates
+  -> no hook reaches 0.8 for 'banana'; nothing run
+  ... 'open sa'                    open_app 0.783 maybe app=Safari  |  downloads 0.400  |  quit_app 0.227
+final 'open sa'                    open_app 0.400  |  downloads 0.400
+  -> no hook reaches 0.8 for 'open sa' (best: open_app at 0.400); nothing run
+exit 0
+  ... 'open'                       open_app 0.500 maybe  |  downloads 0.500
+  ... 'ope saf'                    open_app 0.260 app=Safari  |  quit_app 0.260
+final 'open safari'                open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
+  -> open_app (1.000; app=Safari): open -a Safari
+     dry run: not executed
+  ... 'what time'                  new_note 0.617 maybe text=time  |  what_time 0.500
+final 'what time is it'            what_time 1.000 COMMIT  |  new_note 0.617  |  volume_up 0.222
+  -> what_time (1.000): /bin/sh -c 'date '"'"'+%A %d %B, %H:%M'"'"''
+     dry run: not executed
+exit 0
+  ... 'run the probe'              probe 0.697 maybe word=probe  |  web_search 0.317  |  mute 0.091
+final 'run the probe listen'       probe 1.000 COMMIT word=listen  |  web_search 0.317  |  mute 0.079
+  -> probe (1.000; word=listen): /bin/sh -c 'echo PROBE-RAN listen'
+     destructive, and there's no terminal to confirm on
+     not run
+exit 0

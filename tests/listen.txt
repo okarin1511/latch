@@ -1,0 +1,19 @@
+o
+open
+open s
+open saf
+open safari
+
+set
+set vol
+set volume to thir
+set volume to thirty
+{"text": "new note", "final": false}
+{"text": "new note about the", "final": false}
+{"text": "new note about the launch plan", "final": true}
+{"text": "quit spotify", "final": true}
+{"text": "run the probe", "is_final": true}
+{not json
+banana
+
+open sa

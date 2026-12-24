@@ -5,7 +5,8 @@
 #   2. latch match --json        (flint runs latch.py hybrid; matcher.rank is jit-compiled)
 #   3. latch run --dry-run       (rendering + escaping of actions)
 #   4. destructive confirm       (a harmless probe hook: declined must not run, accepted must)
-#   5. bench checksum            (same ranking on 300 synthetic utterances, whole-native vs python3)
+#   5. latch listen            (streaming transcript in, decisions out; dry run + refused destructive)
+#   6. bench checksum            (same ranking on 300 synthetic utterances, whole-native vs python3)
 cd "$(dirname "$0")/.." || exit 2
 FLINT="${FLINT:-$(command -v flint)}"
 [ -n "$FLINT" ] || { echo "set FLINT to the flint binary"; exit 2; }
@@ -56,6 +57,15 @@ for ans in n y ""; do
   echo "$ans" | LATCH_CPYTHON=1 bin/latch --registry $R run "run the probe answer=$ans" >> "$out/c.py" 2>&1; echo "exit $?" >> "$out/c.py"
 done
 check confirm "$out/c.flint" "$out/c.py"
+
+# listen: a growing transcript (plain partials, blank line = final, JSON lines), \r-rewritten
+# partials, and a destructive hook with no terminal to confirm on (must not run).
+for t in "listen.txt --dry-run" "listen_cr.txt --dry-run --final-lines" "listen_exec.txt --no-tty"; do
+  set -- $t; f=$1; shift
+  bin/latch --registry $R listen "$@" < "tests/$f" >> "$out/l.flint" 2>&1; echo "exit $?" >> "$out/l.flint"
+  LATCH_CPYTHON=1 bin/latch --registry $R listen "$@" < "tests/$f" >> "$out/l.py" 2>&1; echo "exit $?" >> "$out/l.py"
+done
+check listen "$out/l.flint" "$out/l.py"
 
 "$FLINT" run matcher.py bench 50 300 > "$out/b.flint" 2>&1
 "$PY" matcher.py bench 50 300 > "$out/b.py" 2>&1

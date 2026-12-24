@@ -2,6 +2,7 @@
 
   latch match "<text>" [--final] [--json] [-k N]   rank hooks for a (partial) transcript; "-" reads lines from stdin
   latch run "<text>" [--dry-run]                    execute the top hook if it scores >= 0.8
+  latch listen [--dry-run] [--final-lines]          follow a streaming transcript on stdin, run hooks on final
   latch serve [-addr 127.0.0.1:8060]                live decision view (display only, never executes)
   latch demo [--force]                              write a demo registry of harmless hooks
   latch sync [--dry-run]                            add your macOS Shortcuts as suggested hooks
@@ -327,25 +328,27 @@ def choose(eng, text):
     return next(h for h in eng.hooks if h["id"] == top["hook"]), top
 
 
-def execute(hook, top, dry_run, ask, stdin=None):
+def execute(hook, top, dry_run, ask, stdin=None, indent=""):
     """Runs a chosen hook (or describes it, for a dry run). ask(prompt) confirms destructive hooks."""
     argv, shown = render(hook, top["slots"])
     slots = ", ".join(f"{k}={v}" for k, v in top["slots"].items())
-    print(f"{top['hook']} ({top['score']:.3f}{'; ' + slots if slots else ''}): {shown}")
+    lead = indent + "-> " if indent else ""
+    print(f"{lead}{top['hook']} ({top['score']:.3f}{'; ' + slots if slots else ''}): {shown}")
+    pad = indent + "   " if indent else ""
     if dry_run:
-        print("dry run: not executed" + (" (destructive: would ask y/N first)" if hook["destructive"] else ""))
+        print(pad + "dry run: not executed" + (" (destructive: would ask y/N first)" if hook["destructive"] else ""))
         return 0
-    if hook["destructive"] and not ask(f"{top['hook']} is marked destructive. Run it? [y/N] "):
-        print("not run")
+    if hook["destructive"] and not ask(f"{pad}{top['hook']} is marked destructive. Run it? [y/N] "):
+        print(pad + "not run")
         return 1
     sys.stdout.flush()
     try:
         p = subprocess.run(argv, timeout=60, stdin=stdin)
     except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"latch: {top['hook']} failed: {e}")
+        print(f"{pad}latch: {top['hook']} failed: {e}")
         return 1
     if p.returncode != 0:
-        print(f"latch: {top['hook']} exited with {p.returncode}")
+        print(f"{pad}latch: {top['hook']} exited with {p.returncode}")
     return p.returncode
 
 
@@ -356,6 +359,123 @@ def cmd_run(a):
         print(f"latch: {top}")
         return 1
     return execute(hook, top, a.dry_run, confirm)
+
+
+# ---------------------------------------------------------------- listen
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def hypotheses(fd):
+    """(text, end) for each piece of a transcript stream, as it arrives. end is "\r" (the recognizer
+    will rewrite this line, so it's a partial), "\n" (a full line) or "" (the stream ended).
+    Reads raw chunks rather than lines so \r-rewritten partials show up live."""
+    import codecs
+    dec = codecs.getincrementaldecoder("utf-8")("replace")
+    buf = ""
+    while True:
+        chunk = os.read(fd, 4096)
+        buf += dec.decode(chunk, final=not chunk)
+        while True:
+            cut = min((i for i in (buf.find("\r"), buf.find("\n")) if i >= 0), default=-1)
+            if cut < 0:
+                break
+            end = buf[cut]
+            if end == "\r" and cut + 1 == len(buf) and chunk:
+                break  # might be the \r of a \r\n split across chunks
+            piece, buf = buf[:cut], buf[cut + 1:]
+            if end == "\r" and buf.startswith("\n"):
+                end, buf = "\n", buf[1:]
+            yield ANSI_RE.sub("", piece), end
+        if not chunk:
+            yield ANSI_RE.sub("", buf), ""  # whatever is left, or "" to finish the last utterance
+            return
+
+
+def parse_hypothesis(piece, end, final_lines):
+    """(text, final) for one stream piece, or None to skip it. JSON lines look like
+    {"text": "...", "final": true}; a plain line is a partial unless final_lines is set, and a
+    blank line (or the end of the stream) finishes the utterance heard so far: ("", True)."""
+    if piece.lstrip().startswith("{"):
+        try:
+            obj = json.loads(piece)
+        except json.JSONDecodeError:
+            obj = None
+        if isinstance(obj, dict) and isinstance(obj.get("text"), str):
+            return obj["text"], bool(obj.get("final", obj.get("is_final", False)))
+        sys.stderr.write(f"latch: skipping a line that isn't {{\"text\": ..., \"final\": ...}}: {piece[:80]!r}\n")
+        return None
+    if not piece.strip():
+        return ("", True) if end != "\r" else None
+    return piece.strip(), final_lines and end == "\n"
+
+
+def tty_asker(enabled):
+    """Confirms on the terminal, since stdin is the transcript. No terminal means no."""
+    def ask(prompt):
+        try:
+            if not enabled:
+                raise OSError("disabled")
+            with open("/dev/tty", "r+") as tty:
+                tty.write(prompt)
+                tty.flush()
+                return tty.readline().strip().lower() in ("y", "yes")
+        except OSError:
+            print("     destructive, and there's no terminal to confirm on")
+            return False
+    return ask
+
+
+def listen_line(r, final):
+    head = f"{'final' if final else '  ...'} {r['text']!r}"
+    parts = []
+    for i, x in enumerate(r["results"]):
+        mark = {"commit": " COMMIT", "suggest": " maybe", "low": ""}[x["decision"]] if i == 0 else ""
+        slots = " " + ", ".join(f"{k}={v}" for k, v in x["slots"].items()) if i == 0 and x["slots"] else ""
+        parts.append(f"{x['hook']} {x['score']:.3f}{mark}{slots}")
+    return f"{head:<34} " + ("  |  ".join(parts) if parts else "no candidates")
+
+
+def cmd_listen(a):
+    eng = engine_for(a.registry)
+    eng.rank("", False)  # load (or compile) the native matcher before the first word
+    live = sys.stdout.isatty()
+    ask = tty_asker(not a.no_tty)
+    heard, shown = "", None
+    if live:
+        print(f"latch listen: {len(eng.hooks)} hooks, matcher {matcher_runtime()}"
+              f"{', dry run' if a.dry_run else ''}. Ctrl-C to stop.", flush=True)
+    try:
+        for piece, end in hypotheses(sys.stdin.fileno()):
+            got = parse_hypothesis(piece, end, a.final_lines)
+            if got is None:
+                continue
+            text, final = got
+            if final and not text:
+                text = heard
+            heard = "" if final else text
+            if not text or (not final and text == shown):
+                continue
+            shown = None if final else text
+            r = eng.rank(text, final, a.k)
+            line = listen_line(r, final)
+            if live:
+                sys.stdout.write("\r\x1b[K" + line[:os.get_terminal_size().columns - 1] + ("\n" if final else ""))
+                sys.stdout.flush()
+            else:
+                print(line, flush=True)
+            if final:
+                hook, top = choose(eng, text)
+                if hook is None:
+                    print(f"  -> {top}")
+                else:
+                    execute(hook, top, a.dry_run, ask, stdin=subprocess.DEVNULL, indent="  ")
+                sys.stdout.flush()
+    except KeyboardInterrupt:
+        pass
+    if live and shown:
+        print()
+    return 0
 
 
 DEMO = {
@@ -588,6 +708,11 @@ def main(argv):
     p = sub.add_parser("run", help="execute the top hook if it scores >= 0.8")
     p.add_argument("text")
     p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("listen", help="follow a streaming transcript on stdin; run committed hooks on final")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--final-lines", action="store_true", help="every plain line is a finished utterance")
+    p.add_argument("-k", type=int, default=matcher.TOPK, help="candidates to show")
+    p.add_argument("--no-tty", action="store_true", help=argparse.SUPPRESS)
     p = sub.add_parser("serve", help="live decision view on 127.0.0.1")
     p.add_argument("-addr", "--addr", default="127.0.0.1:8060")
     p = sub.add_parser("demo", help="write the demo registry")
@@ -600,8 +725,8 @@ def main(argv):
     p.add_argument("--repeat", type=int, default=5)
     a = ap.parse_args(argv)
     a.registry = a.registry or default_registry_path()
-    cmds = {"match": cmd_match, "run": cmd_run, "serve": cmd_serve, "demo": cmd_demo, "sync": cmd_sync,
-            "bench": cmd_bench}
+    cmds = {"match": cmd_match, "run": cmd_run, "listen": cmd_listen, "serve": cmd_serve, "demo": cmd_demo,
+            "sync": cmd_sync, "bench": cmd_bench}
     try:
         return cmds[a.cmd](a)
     except LatchError as e:
