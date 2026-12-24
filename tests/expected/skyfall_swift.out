@@ -7,3 +7,9 @@ latch: new_note (new note about {text:rest}) p=1.0 confirm=false: run_hook new_n
 cascade
 cascade
 cascade
+latch: browser_new_tab (new tab) p=1.0 confirm=false: run_hook browser_new_tab osascript ["osascript", "-e", "tell application \"System Events\" to keystroke \"t\" using command down"]
+latch: browser_new_tab (new tab) p=1.0 confirm=false: run_hook browser_new_tab osascript ["osascript", "-e", "tell application \"System Events\" to keystroke \"t\" using command down"]
+latch: terminal_new_tab (new tab) p=1.0 confirm=false: run_hook terminal_new_tab shell ["/bin/sh", "-c", "echo terminal new tab"]
+cascade
+latch: new_tab_anywhere (new tab) p=1.0 confirm=false: run_hook new_tab_anywhere shell ["/bin/sh", "-c", "echo no app-specific new tab here"]
+latch: xcode_build (build it) p=1.0 confirm=false: run_hook xcode_build shell ["/bin/sh", "-c", "echo build"]

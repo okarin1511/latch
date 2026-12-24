@@ -1,0 +1,11 @@
+@Safari,com.apple.Safari
+new tab
+@Google Chrome,com.google.Chrome
+new tab
+@Terminal,com.apple.Terminal
+new tab
+build it
+@TextEdit,com.apple.TextEdit
+new tab
+@Xcode,com.apple.dt.Xcode
+build it

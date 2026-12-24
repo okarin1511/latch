@@ -118,6 +118,8 @@ for l in sys.stdin:
     print(json.dumps(d, ensure_ascii=False, sort_keys=True))'
 "$FLINT" run integrations/skyfall/latch_skyfall.py --registry $R decide - < tests/skyfall_tasks.txt 2>&1 | "$PY" -c "$norm" > "$out/k.flint"
 LATCH_CPYTHON=1 "$PY" integrations/skyfall/latch_skyfall.py --registry $R decide - < tests/skyfall_tasks.txt 2>&1 | "$PY" -c "$norm" > "$out/k.py"
+"$FLINT" run integrations/skyfall/latch_skyfall.py --registry tests/front.json decide - < tests/skyfall_front.txt 2>&1 | "$PY" -c "$norm" >> "$out/k.flint"
+LATCH_CPYTHON=1 "$PY" integrations/skyfall/latch_skyfall.py --registry tests/front.json decide - < tests/skyfall_front.txt 2>&1 | "$PY" -c "$norm" >> "$out/k.py"
 check skyfall_adapter "$out/k.flint" "$out/k.py"
 if command -v swiftc >/dev/null 2>&1; then
   mkdir -p "$out/sw" && cp tests/skyfall_decode.swift "$out/sw/main.swift"

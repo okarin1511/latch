@@ -2,7 +2,7 @@
 Skyfall's own instant-layer Decision, or says it has nothing, so Skyfall carries on with its cascade.
 
   latch_skyfall.py decide "<task>" [--registry PATH]      one decision as JSON on stdout ("-": one per stdin line)
-  latch_skyfall.py serve [-addr 127.0.0.1:8061]           GET /decide?task=... for a running Skyfall
+  latch_skyfall.py serve [-addr 127.0.0.1:8061]           GET /decide?task=...&front=<bundle id>&front_name=<name>
 
 It never executes anything: Skyfall performs the steps (or, for hooks it has no action for, runs
 the argv latch rendered) through its own confirmation rules. See README.md next to this file.
@@ -10,7 +10,6 @@ the argv latch rendered) through its own confirmation rules. See README.md next 
 import argparse
 import json
 import os
-import plistlib
 import sys
 import time
 import urllib.parse
@@ -25,16 +24,10 @@ PROTOCOL = "latch-skyfall/1"
 def app_ref(name):
     """Skyfall's AppRef ({"bundle_id", "name", "url"}) for an installed app, from its Info.plist.
     bundle_id is "" when the app isn't installed (a registry alias for an app that isn't there)."""
-    for d in latch.APP_DIRS:
-        path = os.path.join(d, name + ".app")
-        try:
-            with open(os.path.join(path, "Contents", "Info.plist"), "rb") as f:
-                info = plistlib.load(f)
-        except (OSError, plistlib.InvalidFileException, ValueError):
-            continue
-        return {"bundle_id": str(info.get("CFBundleIdentifier", "")), "name": name,
-                "url": "file://" + urllib.parse.quote(path) + "/"}
-    return {"bundle_id": "", "name": name, "url": None}
+    path, bundle = latch.app_info(name)
+    if path is None:
+        return {"bundle_id": "", "name": name, "url": None}
+    return {"bundle_id": bundle or "", "name": name, "url": "file://" + urllib.parse.quote(path) + "/"}
 
 
 def skyfall_actions(hook, slots, argv):
@@ -47,16 +40,28 @@ def skyfall_actions(hook, slots, argv):
     return [{"type": "run_hook", "hook": hook["id"], "kind": hook["kind"], "argv": argv}]
 
 
-def decide(eng, task):
+def front_spec(name, bundle_id):
+    """Skyfall's FrontAppInfo (name, optional bundle id) as latch's front spec, or None."""
+    parts = [x.strip() for x in (name, bundle_id) if x and x.strip()]
+    return ",".join(parts) or None
+
+
+def decide(eng, task, front=None):
     """{"protocol", "latched", "decision", "latch"}: decision is null unless exactly one hook commits
-    on the finished request. "latch" always says what latch saw, for logs."""
+    on the finished request. "latch" always says what latch saw, for logs. front is the frontmost
+    app as Skyfall sees it ("Name,bundle.id"); without it latch asks macOS, if any hook is scoped."""
+    if front is None and eng.scoped:
+        front = latch.detect_front()
+    ids = latch.front_identity(front)
     t0 = time.perf_counter()
-    r = eng.rank(task, True, 2)
-    hook, top = latch.choose(eng, task)
+    r = eng.rank(task, True, 2, ids)
+    hook, top = latch.choose(eng, task, ids)
     ms = round((time.perf_counter() - t0) * 1000, 3)
     best = r["results"][0] if r["results"] else None
     seen = {"hook": best["hook"], "score": best["score"], "decision": best["decision"],
             "slots": best["slots"], "why": best["why"]} if best else None
+    if seen is not None and eng.scoped:
+        seen["front"] = front
     if hook is None:
         return {"protocol": PROTOCOL, "latched": False, "decision": None, "latch": seen,
                 "reason": top.replace("; nothing run", "")}
@@ -92,12 +97,14 @@ def handler(get_engine, allowed_hosts):
             url = urllib.parse.urlsplit(self.path)
             if url.path != "/decide":
                 return self.reply(404, {"error": "not found; use /decide?task=..."})
-            task = urllib.parse.parse_qs(url.query).get("task", [""])[0][:2000]
+            q = urllib.parse.parse_qs(url.query)
+            task = q.get("task", [""])[0][:2000]
+            front = front_spec(q.get("front_name", [""])[0], q.get("front", [""])[0])
             eng, err = get_engine()
             if eng is None:
                 return self.reply(503, {"protocol": PROTOCOL, "error": err})
             try:
-                return self.reply(200, decide(eng, task))
+                return self.reply(200, decide(eng, task, front))
             except latch.LatchError as e:
                 return self.reply(200, {"protocol": PROTOCOL, "latched": False, "decision": None,
                                         "latch": None, "reason": str(e)})
@@ -111,6 +118,7 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("decide")
     p.add_argument("task", help='the finished request, or "-" for one per line on stdin')
+    p.add_argument("--front", metavar="APP", help="frontmost app: name and/or bundle id, comma-separated")
     p = sub.add_parser("serve")
     p.add_argument("-addr", "--addr", default="127.0.0.1:8061")
     a = ap.parse_args(argv)
@@ -120,10 +128,13 @@ def main(argv):
             eng = latch.engine_for(path)
             eng.rank("", True)  # load (or compile) the native matcher outside the timing
             if a.task != "-":
-                print(json.dumps(decide(eng, a.task), ensure_ascii=False, indent=1))
+                print(json.dumps(decide(eng, a.task, a.front), ensure_ascii=False, indent=1))
                 return 0
-            for line in sys.stdin:  # one task per line in, one JSON object per line out
-                print(json.dumps(decide(eng, line.rstrip("\n")), ensure_ascii=False), flush=True)
+            for line in sys.stdin:  # one task per line in, one JSON object per line out; "@App,bundle" sets the front app
+                if line.startswith("@"):
+                    a.front = line[1:].strip() or None
+                    continue
+                print(json.dumps(decide(eng, line.rstrip("\n"), a.front), ensure_ascii=False), flush=True)
             return 0
         host, _, port = a.addr.rpartition(":")
         if host not in ("127.0.0.1", "localhost") or not port.isdigit():

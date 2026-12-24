@@ -40,7 +40,7 @@ One call, at the top of `RealSession.decide` (and of `cascadeRun` for `skyfall a
 
 ```swift
 // RealSession.decide, before cascadeRules (sketch, not compiled against Skyfall)
-if let answer = await latchTier.decide(task) {
+if let answer = await latchTier.decide(task, frontName: frontApp?.name, frontBundleId: frontApp?.bundleId) {
     var decision = Decision(task: task, stage: .rule, p: answer.p, note: answer.note)
     decision.actions = answer.actions.map { action in
         switch action {
@@ -66,7 +66,12 @@ Skyfall never auto-acts on.
 
 ## The contract: `latch-skyfall/1`
 
-`GET http://127.0.0.1:8061/decide?task=<finished request>`
+`GET http://127.0.0.1:8061/decide?task=<finished request>&front=<bundle id>&front_name=<name>`
+
+`front` and `front_name` are Skyfall's `FrontAppInfo`. A latch hook with `"front": [...]` (app
+names or bundle ids) only applies while one of those apps is in front, like a per-app block in
+`keymap.json`, and beats an unscoped hook at the same score, the way an app's entry beats `"*"`.
+Without them the adapter asks macOS which app is in front.
 
 ```json
 {
@@ -138,5 +143,3 @@ with its confirmations.
   `Safety.swift`.
 - Partial transcripts: Skyfall's voice session could stream partials to `latch serve`'s live view
   while the user speaks. I haven't wired that up.
-- latch ignores the frontmost app. Scoping hooks to an app, the way `keymap.json` does, is the next
-  obvious field to add.

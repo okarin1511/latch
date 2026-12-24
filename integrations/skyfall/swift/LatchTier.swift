@@ -89,9 +89,13 @@ public struct LatchTier: Sendable {
         return Answer(note: d.note ?? "latch", p: d.p ?? 1, needsConfirmation: d.needs_confirmation, actions: actions)
     }
 
-    public func decide(_ task: String) async -> Answer? {
+    /// `frontName`/`frontBundleId` are Skyfall's `FrontAppInfo`: hooks scoped to an app (latch's
+    /// `"front"`, like a per-app keymap.json entry) only apply when it is in front.
+    public func decide(_ task: String, frontName: String? = nil, frontBundleId: String? = nil) async -> Answer? {
         guard var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
         parts.queryItems = [URLQueryItem(name: "task", value: task)]
+        if let frontName { parts.queryItems?.append(URLQueryItem(name: "front_name", value: frontName)) }
+        if let frontBundleId { parts.queryItems?.append(URLQueryItem(name: "front", value: frontBundleId)) }
         guard let url = parts.url else { return nil }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.cachePolicy = .reloadIgnoringLocalCacheData
