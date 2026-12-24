@@ -76,7 +76,7 @@ to it. latch moves that tier outside the agent:
   words arrive, the slots filling in, and the moment one hook crosses 0.8 and commits.
 
 It doesn't care which agent you use. Anything that produces transcript text can pipe it into
-`latch listen` or call `latch match --json`. The integration I'd like to try next is latch as
+`latch listen` or call `latch match --json`. The integration I care most about is latch as
 Skyfall's external rules tier: Skyfall asks latch first and only goes to its own cascade when
 nothing commits. [`integrations/skyfall/`](integrations/skyfall/) is a working prototype of that.
 It has the latch side, the Swift client Skyfall would call before `cascadeRules`, and the JSON
@@ -226,36 +226,36 @@ Phrases with no possible hit are skipped before the DP, which is most of them.
 What ran natively, from `FLINT_REPORT=1`: `matcher.rank` and everything it calls compile, for the
 one argument signature latch uses. In `latch.py`, Flint also tries every top-level function with a
 loop, and each falls back to Python for a real reason: `try/except` (`load_registry`,
-`shortcut_names`), a global that isn't a plain constant (`fold` uses a dict, `app_table` a tuple,
-`parse_phrase` a compiled regex), a function passed as a value (`render`), a `None` default
-(`fmt_table`), mixed types (`listen_line`) and a generator around `os.read` (`hypotheses`). That's
-the split I wanted: the hot loop is native and the glue is Python. The fallback reasons for globals
-currently say "name X is not defined", which is misleading
-([flintlang#7](https://github.com/okarin1511/flintlang/issues/7)).
+`shortcut_names`, and `app_table` through `installed_apps`), a global that native code can't share
+(`fold` reads a dict, `parse_phrase` a compiled regex), a function passed as a value (`render`,
+`matcher_runtime`), a `None` default (`fmt_table`), mixed types (`listen_line`) and a generator
+around `os.read` (`hypotheses`). That's the split I wanted: the hot loop is native and the glue is
+Python. The report used to call those globals "not defined"; Flint now names the real reason
+([flintlang#7](https://github.com/okarin1511/flintlang/issues/7), fixed the same day).
 
 ### Benchmark
 
 200 synthetic hooks (404 phrases) × 1000 noisy utterances (typos, fillers, cut-off words), on an
-Apple M4 Pro on 24 Dec 2026, flintlang at e7ccc1c. Every runtime prints the same checksum line
+Apple M4 Pro on 24 Dec 2026, flintlang at 1e6ef1a. Every runtime prints the same checksum line
 (`commits=943 hook_checksum=42233742 score_sum=957.466339`).
 
 | runtime | utterances/s | per utterance |
 | --- | ---: | ---: |
 | Flint whole program (`flint build matcher.py`, 10k utterances in 0.20 s, startup included) | ~50,000 | ~20 µs mean |
-| Flint hybrid `latch bench`, batch (one native call for all 1000) | 47,317 | 21.1 µs mean |
-| Flint hybrid `latch bench`, one native call per utterance | 21,795 | 43.5 µs median |
-| CPython 3.13.18 (the interpreter Flint ran on), batch | 2,438 | 410.2 µs mean |
-| CPython 3.13.18, per call | 2,347 | 382.4 µs median |
-| CPython 3.15.3, batch | 3,286 | 304.3 µs mean |
-| CPython 3.15.3, per call | 3,233 | 274.5 µs median |
-| CPython 3.9.6 (macOS system python), batch | 1,517 | 659.4 µs mean |
-| CPython 3.9.6, per call | 1,495 | 593.1 µs median |
+| Flint hybrid `latch bench`, batch (one native call for all 1000) | 49,117 | 20.4 µs mean |
+| Flint hybrid `latch bench`, one native call per utterance | 22,068 | 43.1 µs median |
+| CPython 3.13.18 (the interpreter Flint ran on), batch | 2,459 | 406.7 µs mean |
+| CPython 3.13.18, per call | 2,394 | 370.1 µs median |
+| CPython 3.15.3, batch | 3,291 | 303.9 µs mean |
+| CPython 3.15.3, per call | 3,243 | 273.1 µs median |
+| CPython 3.9.6 (macOS system python), batch | 1,537 | 650.5 µs mean |
+| CPython 3.9.6, per call | 1,492 | 596.9 µs median |
 
-So the native matcher is about 19× faster than the same CPython 3.13 it runs inside, 14× faster
-than CPython 3.15 and 31× faster than the system Python 3.9.
+So the native matcher is about 20× faster than the same CPython 3.13 it runs inside, 15× faster
+than CPython 3.15 and 32× faster than the system Python 3.9.
 
 The per-call row shows the catch. Each hybrid call converts the whole registry from Python to
-native lists, about 27 µs here even with nothing to score, which is more than half of a
+native lists, about 28 µs here even with nothing to score, which is more than half of a
 single-utterance call. Batching avoids it. `latch serve` and `latch listen` can't batch, because
 they score one keystroke or partial at a time, and Flint has no way yet to keep the registry
 native between calls ([flintlang#8](https://github.com/okarin1511/flintlang/issues/8)). I measured
@@ -263,10 +263,11 @@ what it costs with the demo registry (11 hooks plus 101 installed apps, 1,129 li
 call takes 12 µs with empty text and 20 µs for "open saf", against 24 µs and 202 µs on CPython.
 It's microseconds per keystroke, so I've left it.
 
-Startup is the other cost. `latch match` takes about 0.11 s under Flint against 0.05 s on plain
-CPython 3.13. About 30 ms of that is `flint run` re-checking latch.py's functions that it already
-knows can't compile ([flintlang#9](https://github.com/okarin1511/flintlang/issues/9)). The first
-run after Flint itself changes also recompiles the matcher, which takes a few seconds.
+Startup is the other cost. `latch match` takes about 0.08 s under Flint against 0.05 s on plain
+CPython 3.13. It was 0.11 s until Flint stopped re-checking, on every start, the latch.py
+functions it already knew couldn't compile
+([flintlang#9](https://github.com/okarin1511/flintlang/issues/9), also fixed the same day). The
+first run after Flint itself changes still recompiles the matcher, which takes a few seconds.
 
 Run them yourself: `bin/latch bench`, `LATCH_CPYTHON=1 bin/latch bench` (set `PYTHON` to pick the
 interpreter), and `flint run matcher.py bench 200 10000` vs `python3 matcher.py bench 200 10000`.
