@@ -1,0 +1,15 @@
+{
+  "scan_apps": false,
+  "hooks": [
+    {"id": "browser_new_tab", "kind": "osascript", "destructive": false,
+     "front": ["com.apple.Safari", "com.google.Chrome"],
+     "action": "tell application \"System Events\" to keystroke \"t\" using command down",
+     "phrases": ["new tab", "open a new tab"]},
+    {"id": "terminal_new_tab", "kind": "shell", "destructive": false, "front": ["Terminal"],
+     "action": "echo terminal new tab", "phrases": ["new tab"]},
+    {"id": "new_tab_anywhere", "kind": "shell", "destructive": false,
+     "action": "echo no app-specific new tab here", "phrases": ["new tab"]},
+    {"id": "xcode_build", "kind": "shell", "destructive": false, "front": ["Xcode", "com.apple.dt.Xcode"],
+     "action": "echo build", "phrases": ["build it"]}
+  ]
+}

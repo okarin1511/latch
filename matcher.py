@@ -402,9 +402,10 @@ def can_score(s0, m, pt_kind, pt_vid, vhit, any_num, any_app):
 
 
 def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, pt_name, voc, voc_key,
-         app_tok, app_key, app_start, app_len, app_name, n_hooks, top_k):
+         app_tok, app_key, app_start, app_len, app_name, n_hooks, hook_on, top_k):
     """Ranks hooks for every utterance. finals[u] == 0 means utterance u may still be growing, so
-    its last token gets prefix credit. Returns flat result lists: per utterance res_count[u] results,
+    its last token gets prefix credit. hook_on[h] == 0 leaves hook h out (it is scoped to apps that
+    aren't frontmost). Returns flat result lists: per utterance res_count[u] results,
     each with hook, phrase, score, why, res_holes[r] and res_nslots[r] slots (name, value, start,
     end offsets). res_holes[r] counts what keeps a result from committing whatever its score: slots
     the best path left unfilled (the action would have a hole), and a free-text slot in an utterance
@@ -502,7 +503,9 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
         best = [0.0] * n_hooks
         best_p = [-1] * n_hooks
         for p in range(len(ph_start)):
-            if ph_w[p] <= 0.0 or not can_score(ph_start[p], ph_len[p], pt_kind, pt_vid, vhit, any_num, any_app):
+            if hook_on[ph_hook[p]] == 0 or ph_w[p] <= 0.0:
+                continue
+            if not can_score(ph_start[p], ph_len[p], pt_kind, pt_vid, vhit, any_num, any_app):
                 continue
             cr, ex = align(ph_start[p], ph_len[p], n, toks, filler, vs, num_len, appc, pt_kind, pt_vid, pt_w, voc, finals[u] == 0, partial,
                            reach, cred, ext, par, op, det)
@@ -710,8 +713,23 @@ def show_results(utts, finals, ids, res):
             r += 1
 
 
+def front_matches(scope, front):
+    """True when a hook scoped to scope (comma-separated app names or bundle ids, "" = every app)
+    is active with front frontmost. Case-insensitive."""
+    if scope == "":
+        return True
+    f = front.strip().lower()
+    for s in scope.split(","):
+        if s.strip().lower() == f:
+            return True
+    return False
+
+
 def run_case(data):
     ids: list[str] = []
+    hook_front: list[str] = []
+    utt_front: list[str] = []
+    front = ""
     phrases: list[str] = []
     phrase_hook: list[int] = []
     app_alias: list[str] = []
@@ -731,21 +749,37 @@ def run_case(data):
                 app_canon.append(body.strip())
         elif line.startswith("hook "):
             parts = line[5:].split("|")
-            ids.append(parts[0].strip())
+            head = parts[0].strip()
+            at = head.find("@")
+            if at >= 0:
+                ids.append(head[:at].strip())
+                hook_front.append(head[at + 1:].strip())
+            else:
+                ids.append(head)
+                hook_front.append("")
             for q in range(1, len(parts)):
                 phrases.append(parts[q].strip())
                 phrase_hook.append(len(ids) - 1)
+        elif line.startswith("front "):
+            front = line[6:].strip()
         elif line == "utt" or line.startswith("utt "):
             utts.append(line[4:])
             finals.append(0)
+            utt_front.append(front)
         elif line == "final" or line.startswith("final "):
             utts.append(line[6:])
             finals.append(1)
+            utt_front.append(front)
     reg = prepare(phrases, phrase_hook, app_alias, app_canon)
     ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, pt_name, voc, voc_key, app_tok, app_key, app_start, app_len, app_name = reg
-    res = rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, pt_name, voc, voc_key,
-               app_tok, app_key, app_start, app_len, app_name, len(ids), TOPK)
-    show_results(utts, finals, ids, res)
+    for u in range(len(utts)):
+        if u == 0 or utt_front[u] != utt_front[u - 1]:
+            if utt_front[u] != "" or u > 0:
+                print("front [" + utt_front[u] + "]")
+        hook_on = [1 if front_matches(hook_front[h], utt_front[u]) else 0 for h in range(len(ids))]
+        res = rank([utts[u]], [finals[u]], ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, pt_name,
+                   voc, voc_key, app_tok, app_key, app_start, app_len, app_name, len(ids), hook_on, TOPK)
+        show_results([utts[u]], [finals[u]], ids, res)
 
 
 def run_bench(nhooks, nutts):
@@ -754,7 +788,7 @@ def run_bench(nhooks, nutts):
     reg = prepare(phrases, phrase_hook, apps, apps)
     ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, pt_name, voc, voc_key, app_tok, app_key, app_start, app_len, app_name = reg
     res = rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, pt_name, voc, voc_key,
-               app_tok, app_key, app_start, app_len, app_name, nhooks, 1)
+               app_tok, app_key, app_start, app_len, app_name, nhooks, [1] * nhooks, 1)
     print(bench_summary(len(phrases), utts, res[0], res[1], res[3]))
 
 

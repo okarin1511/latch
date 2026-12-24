@@ -184,6 +184,11 @@ the registry belongs to you, not to the checkout. `latch serve` reloads it when 
   `shell`, AppleScript-string-escaped for `osascript`, percent-encoded for `url`. Spoken text can't
   break out into the shell.
 - `destructive: true` means latch asks y/N before running it, every time.
+- `"front": ["Safari", "com.google.Chrome"]` scopes a hook to those frontmost apps (names or
+  bundle ids; a name also matches its bundle id), like a per-app entry in Skyfall's `keymap.json`.
+  Without `front` a hook applies everywhere, and when both kinds tie, the scoped one wins. latch
+  asks macOS which app is in front (`lsappinfo`, no permissions needed, only when some hook is
+  scoped); `--front APP` on `match`, `run` and `listen` overrides it.
 - `"scan_apps": false` turns off the app scan, which keeps tests deterministic.
 - `latch sync` marks every hook it imports `destructive: true`, because a Shortcut can do
   anything. Flip that per hook once you know what it does.

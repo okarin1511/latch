@@ -1,0 +1,21 @@
+utt final [new tab]
+  (no candidates)
+utt final [reload]
+  (no candidates)
+front [safari]
+utt final [new tab]
+  1. 1.0000 COMMIT browser_tab p0 [] new:exact tab:exact
+utt final [reload]
+  1. 1.0000 COMMIT browser_tab p1 [] reload:exact
+utt final [find flights]
+  1. 1.0000 COMMIT any_find p4 [text=flights] find:exact {text}:rest(1)
+front [com.apple.Terminal]
+utt final [new tab]
+  1. 1.0000 COMMIT terminal_tab p2 [] new:exact tab:exact
+utt final [reload]
+  (no candidates)
+utt final [clear screen]
+  1. 1.0000 COMMIT terminal_tab p3 [] clear:exact screen:exact
+front [TextEdit]
+utt final [new tab]
+  (no candidates)

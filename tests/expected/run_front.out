@@ -1,0 +1,30 @@
+browser_new_tab (1.000): osascript -e 'tell application "System Events" to keystroke "t" using command down'
+dry run: not executed
+exit 0
+latch: no hook reaches 0.8 for 'build it'; nothing run
+exit 1
+browser_new_tab (1.000): osascript -e 'tell application "System Events" to keystroke "t" using command down'
+dry run: not executed
+exit 0
+latch: no hook reaches 0.8 for 'build it'; nothing run
+exit 1
+terminal_new_tab (1.000): /bin/sh -c 'echo terminal new tab'
+dry run: not executed
+exit 0
+latch: no hook reaches 0.8 for 'build it'; nothing run
+exit 1
+new_tab_anywhere (1.000): /bin/sh -c 'echo no app-specific new tab here'
+dry run: not executed
+exit 0
+latch: no hook reaches 0.8 for 'build it'; nothing run
+exit 1
+new_tab_anywhere (1.000): /bin/sh -c 'echo no app-specific new tab here'
+dry run: not executed
+exit 0
+xcode_build (1.000): /bin/sh -c 'echo build'
+dry run: not executed
+exit 0
+'new tab' (partial; front com.apple.terminal/terminal)
+   score          hook             slots                    why
+   1.000  COMMIT  terminal_new_tab -                        new:exact tab:exact
+   1.000  COMMIT  new_tab_anywhere -                        new:exact tab:exact

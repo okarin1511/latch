@@ -1,0 +1,18 @@
+# hooks scoped to the frontmost app (like a keymap.json entry per bundle id). A scoped hook only
+# ranks when its app is in front; unscoped hooks rank everywhere.
+app Safari
+hook browser_tab @Safari,com.google.Chrome | new tab | reload
+hook terminal_tab @Terminal,com.apple.Terminal | new tab | clear screen
+hook any_find | find {text:rest}
+final new tab
+final reload
+front safari
+final new tab
+final reload
+final find flights
+front com.apple.Terminal
+final new tab
+final reload
+final clear screen
+front TextEdit
+final new tab

@@ -62,6 +62,18 @@ for line in "park notes on desktop 2 left side" "park notes on desktop two" "par
 done
 check run_holes "$out/h.flint" "$out/h.py"
 
+# hooks scoped to the frontmost app: per-app hooks, a fallback for every app, bundle id <-> name
+: > "$out/f.flint"; : > "$out/f.py"
+for front in Safari com.google.Chrome Terminal TextEdit Xcode; do
+  for line in "new tab" "build it"; do
+    bin/latch --registry tests/front.json run --dry-run --front "$front" "$line" >> "$out/f.flint" 2>&1; echo "exit $?" >> "$out/f.flint"
+    LATCH_CPYTHON=1 bin/latch --registry tests/front.json run --dry-run --front "$front" "$line" >> "$out/f.py" 2>&1; echo "exit $?" >> "$out/f.py"
+  done
+done
+bin/latch --registry tests/front.json match --no-timing --front Terminal "new tab" >> "$out/f.flint" 2>&1
+LATCH_CPYTHON=1 bin/latch --registry tests/front.json match --no-timing --front Terminal "new tab" >> "$out/f.py" 2>&1
+check run_front "$out/f.flint" "$out/f.py"
+
 for ans in n y ""; do
   echo "$ans" | bin/latch --registry $R run "run the probe answer=$ans" >> "$out/c.flint" 2>&1; echo "exit $?" >> "$out/c.flint"
   echo "$ans" | LATCH_CPYTHON=1 bin/latch --registry $R run "run the probe answer=$ans" >> "$out/c.py" 2>&1; echo "exit $?" >> "$out/c.py"

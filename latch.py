@@ -16,6 +16,7 @@ import argparse
 import atexit
 import json
 import os
+import plistlib
 import re
 import shlex
 import statistics
@@ -130,6 +131,11 @@ def load_registry(path):
         phrases = h.get("phrases")
         if not isinstance(phrases, list) or not phrases or not all(isinstance(p, str) for p in phrases):
             raise LatchError(f"{where} ({hid}): phrases must be a non-empty list of strings")
+        front = h.get("front")
+        if front is not None and (not isinstance(front, list) or not front
+                                  or not all(isinstance(x, str) and x.strip() for x in front)):
+            raise LatchError(f"{where} ({hid}): front must be a non-empty list of app names or bundle ids")
+        h["_front"] = {x.strip().lower() for x in front} if front else None
         h["_slots"] = {}
         for p in phrases:
             for name, typ in parse_phrase(p):
@@ -140,6 +146,58 @@ def load_registry(path):
     if not isinstance(aliases, dict):
         raise LatchError(f"{path}: apps must be an object of alias -> app name")
     return hooks, aliases, reg.get("scan_apps", True) is not False
+
+
+def app_info(name):
+    """(path, bundle id) of an installed app by name, or (None, None)."""
+    for d in APP_DIRS:
+        path = os.path.join(d, name + ".app")
+        try:
+            with open(os.path.join(path, "Contents", "Info.plist"), "rb") as f:
+                return path, str(plistlib.load(f).get("CFBundleIdentifier", "")) or None
+        except (OSError, plistlib.InvalidFileException, ValueError):
+            continue
+    return None, None
+
+
+def front_identity(spec):
+    """The names a frontmost app goes by, lowercased, from "Safari", "com.apple.Safari" or both
+    comma-separated. An app name also brings its bundle id. None: the frontmost app is unknown."""
+    if spec is None:
+        return None
+    ids = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if part:
+            ids.add(part.lower())
+            bundle = app_info(part)[1]
+            if bundle:
+                ids.add(bundle.lower())
+    return ids
+
+
+_front_cache = [0.0, None]
+
+
+def detect_front():
+    """"Name,bundle.id" of the frontmost app via lsappinfo (no permissions needed), cached for a
+    second. None if it can't be read."""
+    now = time.monotonic()
+    if now - _front_cache[0] < 1.0:
+        return _front_cache[1]
+    spec = None
+    try:
+        asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, timeout=2).stdout.strip()
+        info = subprocess.run(["lsappinfo", "info", "-only", "bundleid", "-only", "name", asn],
+                              capture_output=True, text=True, timeout=2).stdout if asn else ""
+        name = re.search(r'^"([^"]*)"', info, re.M)
+        bundle = re.search(r'bundleID="([^"]*)"', info)
+        parts = [m.group(1) for m in (name, bundle) if m]
+        spec = ",".join(parts) or None
+    except (OSError, subprocess.TimeoutExpired):
+        spec = None
+    _front_cache[0], _front_cache[1] = now, spec
+    return spec
 
 
 def installed_apps():
@@ -204,13 +262,24 @@ class Engine:
         self.reg = matcher.prepare(phrases, owner, [fold(a)[0] for a, _ in app_pairs],
                                    [str(i) for i in range(len(app_pairs))])
 
-    def rank_many(self, texts, final, top_k=matcher.TOPK):
+    @property
+    def scoped(self):
+        """True when some hook only applies in certain frontmost apps."""
+        return any(h["_front"] for h in self.hooks)
+
+    def hook_on(self, front):
+        """1 per hook that applies with the frontmost app known by the names in front (a set, or
+        None when unknown: then only unscoped hooks apply)."""
+        return [1 if not h["_front"] or (front and h["_front"] & front) else 0 for h in self.hooks]
+
+    def rank_many(self, texts, final, top_k=matcher.TOPK, front=None):
         folded = [fold(t) for t in texts]
-        res = RANK([f for f, _ in folded], [1 if final else 0] * len(texts), *self.reg, len(self.hooks), top_k)
+        res = RANK([f for f, _ in folded], [1 if final else 0] * len(texts), *self.reg, len(self.hooks),
+                   self.hook_on(front), top_k)
         return self.unpack(texts, folded, res)
 
-    def rank(self, text, final, top_k=matcher.TOPK):
-        return self.rank_many([text], final, top_k)[0]
+    def rank(self, text, final, top_k=matcher.TOPK, front=None):
+        return self.rank_many([text], final, top_k, front)[0]
 
     def unpack(self, texts, folded, res):
         count, hook, phrase, score, why, nslots, holes, sname, sval, sstart, send = res
@@ -286,7 +355,8 @@ def fmt_table(r, elapsed_us=None):
     lines = []
     state = "final" if r.get("final") else "partial"
     t = f"{elapsed_us:.0f} us, matcher {matcher_runtime()}" if elapsed_us is not None else ""
-    lines.append(f"{r['text']!r} ({state}{'; matched as ' + repr(r['matched_as']) if r['matched_as'] != r['text'] else ''})"
+    front = f"; front {'/'.join(r['front']) if r['front'] else 'unknown'}" if "front" in r else ""
+    lines.append(f"{r['text']!r} ({state}{front}{'; matched as ' + repr(r['matched_as']) if r['matched_as'] != r['text'] else ''})"
                  + (f"  [{t}]" if t else ""))
     if not r["results"]:
         lines.append("  no candidates")
@@ -299,15 +369,26 @@ def fmt_table(r, elapsed_us=None):
     return "\n".join(lines)
 
 
+def front_for(a, eng):
+    """The frontmost app's names for scoped hooks: --front if given, else what lsappinfo says (only
+    looked up when some hook is scoped)."""
+    if a.front is not None:
+        return front_identity(a.front)
+    return front_identity(detect_front()) if eng.scoped else None
+
+
 def cmd_match(a):
     eng = engine_for(a.registry)
     texts = [line.rstrip("\n") for line in sys.stdin] if a.text == "-" else [a.text]
+    front = front_for(a, eng)
     eng.rank("", a.final)  # the first call loads (or compiles) the native matcher; keep it out of the timing
     t0 = time.perf_counter()
-    rs = eng.rank_many(texts, a.final, a.k)
+    rs = eng.rank_many(texts, a.final, a.k, front)
     us = (time.perf_counter() - t0) * 1e6 / max(1, len(texts))
     for r in rs:
         r["final"] = a.final
+        if eng.scoped:
+            r["front"] = sorted(front) if front else None
         print(json.dumps(r, ensure_ascii=False) if a.json else fmt_table(r, None if a.no_timing else us))
     return 0
 
@@ -319,9 +400,11 @@ def confirm(prompt):
     return answer.strip().lower() in ("y", "yes")
 
 
-def choose(eng, text):
-    """(hook, top result) for a finished utterance if exactly one hook commits, else (None, reason)."""
-    r = eng.rank(text, True, 2)
+def choose(eng, text, front=None):
+    """(hook, top result) for a finished utterance if exactly one hook commits, else (None, reason).
+    A hook scoped to the frontmost app beats an unscoped one at the same score, as an app's own
+    keymap entry beats "*" in Skyfall's keymap.json."""
+    r = eng.rank(text, True, 2, front)
     res = r["results"]
     if not res or res[0]["decision"] != "commit":
         best = f" (best: {res[0]['hook']} at {res[0]['score']:.3f})" if res else ""
@@ -331,7 +414,10 @@ def choose(eng, text):
         return None, f"no hook reaches {matcher.COMMIT} for {text!r}{best}; nothing run"
     top = res[0]
     if len(res) > 1 and res[1]["decision"] == "commit" and res[1]["score"] == top["score"]:
-        return None, f"{top['hook']} and {res[1]['hook']} tie at {top['score']:.3f}; refusing to guess"
+        h0, h1 = (next(h for h in eng.hooks if h["id"] == x["hook"]) for x in res[:2])
+        if bool(h0["_front"]) == bool(h1["_front"]):
+            return None, f"{top['hook']} and {res[1]['hook']} tie at {top['score']:.3f}; refusing to guess"
+        return (h0, top) if h0["_front"] else (h1, res[1])
     return next(h for h in eng.hooks if h["id"] == top["hook"]), top
 
 
@@ -361,7 +447,7 @@ def execute(hook, top, dry_run, ask, stdin=None, indent=""):
 
 def cmd_run(a):
     eng = engine_for(a.registry)
-    hook, top = choose(eng, a.text)
+    hook, top = choose(eng, a.text, front_for(a, eng))
     if hook is None:
         print(f"latch: {top}")
         return 1
@@ -505,7 +591,8 @@ def cmd_listen(a):
             if not final and text == shown:
                 continue
             shown = None if final else text
-            r = eng.rank(text, final, a.k)
+            front = front_for(a, eng)
+            r = eng.rank(text, final, a.k, front)
             line = listen_line(r, final)
             if live:
                 sys.stdout.write("\r\x1b[K" + line[:os.get_terminal_size().columns - 1] + ("\n" if final else ""))
@@ -513,7 +600,7 @@ def cmd_listen(a):
             else:
                 print(line, flush=True)
             if final:
-                hook, top = choose(eng, text)
+                hook, top = choose(eng, text, front)
                 if hook is None:
                     print(f"  -> {top}")
                 else:
@@ -640,21 +727,22 @@ def cmd_bench(a):
     phrases, owner, utts, finals = matcher.synth(a.hooks, a.utts, 7)
     apps = matcher.SYN_APPS.split(",")
     reg = matcher.prepare(phrases, owner, apps, apps)
-    RANK(utts[:2], finals[:2], *reg, a.hooks, 1)  # first call compiles (cached on disk afterwards)
+    on = [1] * a.hooks
+    RANK(utts[:2], finals[:2], *reg, a.hooks, on, 1)  # first call compiles (cached on disk afterwards)
     batch = []
     for _ in range(a.repeat):
         t0 = time.perf_counter()
-        res = RANK(utts, finals, *reg, a.hooks, 1)
+        res = RANK(utts, finals, *reg, a.hooks, on, 1)
         batch.append(time.perf_counter() - t0)
     per = []
     for u in range(len(utts)):
         t0 = time.perf_counter()
-        RANK([utts[u]], [finals[u]], *reg, a.hooks, 1)
+        RANK([utts[u]], [finals[u]], *reg, a.hooks, on, 1)
         per.append(time.perf_counter() - t0)
     empty = []
     for _ in range(len(utts)):
         t0 = time.perf_counter()
-        RANK([""], [1], *reg, a.hooks, 1)
+        RANK([""], [1], *reg, a.hooks, on, 1)
         empty.append(time.perf_counter() - t0)
     tb = statistics.median(batch)
     print(f"latch bench: {a.hooks} hooks ({len(phrases)} phrases) x {len(utts)} utterances, matcher {matcher_runtime()}")
@@ -771,14 +859,17 @@ def main(argv):
     p.add_argument("--json", action="store_true")
     p.add_argument("--no-timing", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("-k", type=int, default=matcher.TOPK, help="candidates to show")
+    p.add_argument("--front", metavar="APP", help="frontmost app for scoped hooks (name and/or bundle id, comma-separated; default: ask macOS)")
     p = sub.add_parser("run", help="execute the top hook if it scores >= 0.8")
     p.add_argument("text")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--front", metavar="APP", help="frontmost app for scoped hooks (name and/or bundle id, comma-separated; default: ask macOS)")
     p = sub.add_parser("listen", help="follow a streaming transcript on stdin; run committed hooks on final")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--final-lines", action="store_true", help="every plain line is a finished utterance")
     p.add_argument("-k", type=int, default=matcher.TOPK, help="candidates to show")
     p.add_argument("--no-tty", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--front", metavar="APP", help="frontmost app for scoped hooks (name and/or bundle id, comma-separated; default: ask macOS)")
     p = sub.add_parser("serve", help="live decision view on 127.0.0.1")
     p.add_argument("-addr", "--addr", default="127.0.0.1:8060")
     p = sub.add_parser("demo", help="write the demo registry")
