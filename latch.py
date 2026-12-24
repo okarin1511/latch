@@ -28,11 +28,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import matcher
 
-try:
-    from flintlang import jit as flint_jit, jit_report
-except ImportError:  # plain python3: the matcher runs as ordinary Python
-    flint_jit = None
-    jit_report = None
+flint_jit = jit_report = None  # plain python3: the matcher runs as ordinary Python
+if not os.environ.get("LATCH_CPYTHON"):  # LATCH_CPYTHON=1 means plain CPython even where flintlang is importable
+    try:
+        from flintlang import jit as flint_jit, jit_report
+    except ImportError:
+        pass
 
 RANK = flint_jit(matcher.rank) if flint_jit else matcher.rank
 

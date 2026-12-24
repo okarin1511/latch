@@ -93,6 +93,14 @@ case "$how" in
   *) echo "FAIL matcher_native: $how"; fail=$((fail + 1)) ;;
 esac
 
+# ...and that the python3 side really was plain CPython, even when $PYTHON can import flintlang.
+n=$((n + 1))
+how="$(LATCH_CPYTHON=1 PYTHON="${FLINT_PYTHON:-$PY}" bin/latch --registry $R match --final "open safari" | head -1)"
+case "$how" in
+  *"matcher cpython"*) echo "ok   matcher_cpython" ;;
+  *) echo "FAIL matcher_cpython: $how"; fail=$((fail + 1)) ;;
+esac
+
 [ -e /tmp/latch-pwned ] && { echo "FAIL: a slot value was executed by the shell"; fail=$((fail + 1)); }
 echo "$((n - fail))/$n passed"
 [ $fail = 0 ]
