@@ -1,0 +1,31 @@
+# unicode and odd input. The matcher treats every code point (CPython) or byte (Flint) >= 128 as a
+# separator, so both runtimes must tokenize these identically even though Flint's str is bytes.
+app Safari
+app Notes
+app Café Racer
+hook open_app | open {app:appname}
+hook volume_set | set volume to {n:int}
+hook new_note | new note about {text:rest}
+hook greet | say hello
+final open café
+final OPEN SAFARI!!!
+final öffne safari
+final open safari 🙂
+utt open safari 🙂
+final new note about crème brûlée — tonight
+final new note about 日本語 text
+final new note about ünïcödé
+final set volume to 99999999999999999999
+final set volume to 123456789
+final set volume to -5
+final set volume to ٣
+final what's up, say hello!
+final say    hello
+final say	hello
+final SAY HELLO
+final open Ｓafari
+final new note about it's   spaced   out   
+final open\safari
+final ""
+final open " safari
+final open café racer

@@ -1,0 +1,149 @@
+{
+  "apps": {
+    "Safari": "Safari",
+    "Notes": "Notes",
+    "Spotify": "Spotify",
+    "Slack": "Slack",
+    "Calculator": "Calculator",
+    "Visual Studio Code": "Visual Studio Code",
+    "Google Chrome": "Google Chrome",
+    "chrome": "Google Chrome",
+    "vs code": "Visual Studio Code",
+    "System Settings": "System Settings",
+    "settings": "System Settings",
+    "Café Racer": "Café Racer"
+  },
+  "hooks": [
+    {
+      "id": "open_app",
+      "kind": "open_app",
+      "action": "{app}",
+      "destructive": false,
+      "phrases": [
+        "open {app:appname}",
+        "launch {app:appname}",
+        "start {app:appname}",
+        "switch to {app:appname}"
+      ]
+    },
+    {
+      "id": "quit_app",
+      "kind": "osascript",
+      "action": "tell application \"{app}\" to quit",
+      "destructive": true,
+      "phrases": [
+        "quit {app:appname}",
+        "close {app:appname}"
+      ]
+    },
+    {
+      "id": "volume_set",
+      "kind": "osascript",
+      "action": "set volume output volume {n}",
+      "destructive": false,
+      "phrases": [
+        "set volume to {n:int}",
+        "volume {n:int}"
+      ]
+    },
+    {
+      "id": "volume_up",
+      "kind": "osascript",
+      "destructive": false,
+      "action": "set volume output volume ((output volume of (get volume settings)) + 10)",
+      "phrases": [
+        "volume up",
+        "turn it up",
+        "louder"
+      ]
+    },
+    {
+      "id": "volume_down",
+      "kind": "osascript",
+      "destructive": false,
+      "action": "set volume output volume ((output volume of (get volume settings)) - 10)",
+      "phrases": [
+        "volume down",
+        "turn it down",
+        "quieter"
+      ]
+    },
+    {
+      "id": "mute",
+      "kind": "osascript",
+      "action": "set volume with output muted",
+      "destructive": false,
+      "phrases": [
+        "mute",
+        "mute the sound",
+        "be quiet"
+      ]
+    },
+    {
+      "id": "unmute",
+      "kind": "osascript",
+      "action": "set volume without output muted",
+      "destructive": false,
+      "phrases": [
+        "unmute",
+        "unmute the sound",
+        "sound on"
+      ]
+    },
+    {
+      "id": "new_note",
+      "kind": "osascript",
+      "destructive": false,
+      "action": "tell application \"Notes\" to make new note with properties {body:\"{text}\"}",
+      "phrases": [
+        "new note about {text:rest}",
+        "take a note {text:rest}",
+        "note that {text:rest}"
+      ]
+    },
+    {
+      "id": "web_search",
+      "kind": "url",
+      "action": "https://duckduckgo.com/?q={text}",
+      "destructive": false,
+      "phrases": [
+        "search for {text:rest}",
+        "search the web for {text:rest}",
+        "look up {text:rest}"
+      ]
+    },
+    {
+      "id": "downloads",
+      "kind": "shell",
+      "action": "open \"$HOME/Downloads\"",
+      "destructive": false,
+      "phrases": [
+        "open downloads",
+        "show downloads",
+        "show my downloads"
+      ]
+    },
+    {
+      "id": "what_time",
+      "kind": "shell",
+      "action": "date '+%A %d %B, %H:%M'",
+      "destructive": false,
+      "phrases": [
+        "what time is it",
+        "what day is it",
+        "show the date"
+      ]
+    },
+    {
+      "id": "probe",
+      "kind": "shell",
+      "action": "echo PROBE-RAN {word}",
+      "destructive": true,
+      "phrases": [
+        "run the probe {word:rest}",
+        "probe {word:rest}"
+      ]
+    }
+  ],
+  "scan_apps": false
+}

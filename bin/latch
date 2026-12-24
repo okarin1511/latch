@@ -1,0 +1,25 @@
+#!/bin/sh
+# latch launcher: runs latch.py under Flint (`flint run`, hybrid mode, the matcher compiled natively),
+# or under plain python3 when Flint isn't installed or LATCH_CPYTHON=1.
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+here="$(cd "$(dirname "$self")/.." && pwd)"
+flint="${FLINT:-$(command -v flint)}"
+if [ -n "$LATCH_CPYTHON" ] || [ -z "$flint" ]; then
+  exec "${PYTHON:-python3}" "$here/latch.py" "$@"
+fi
+# Hybrid mode builds the native matcher against the running interpreter's headers. Without
+# Python.h it silently stays in Python, so pick an interpreter that has them.
+if [ -z "$FLINT_PYTHON" ]; then
+  for py in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+    if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import os, sys, sysconfig; sys.exit(not os.path.exists(os.path.join(sysconfig.get_paths()["include"], "Python.h")))' 2>/dev/null; then
+      FLINT_PYTHON="$(command -v "$py")"
+      export FLINT_PYTHON
+      break
+    fi
+  done
+fi
+exec "$flint" run "$here/latch.py" "$@"

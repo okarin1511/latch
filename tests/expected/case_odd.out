@@ -1,0 +1,48 @@
+utt final [open café]
+  1. 0.4000        open_app p0 [] open:exact caf:extra [{app}]:missing
+utt final [OPEN SAFARI!!!]
+  1. 1.0000 COMMIT open_app p0 [app=Safari] open:exact safari>{app}:exact
+utt final [öffne safari]
+  1. 0.4000        open_app p0 [app=Safari] ffne:extra [open]:missing safari>{app}:exact
+utt final [open safari 🙂]
+  1. 1.0000 COMMIT open_app p0 [app=Safari] open:exact safari>{app}:exact
+utt partial [open safari 🙂]
+  1. 1.0000 COMMIT open_app p0 [app=Safari] open:exact safari>{app}:exact
+utt final [new note about crème brûlée — tonight]
+  1. 1.0000 COMMIT new_note p2 [text=crème brûlée — tonight] new:exact note:exact about:exact {text}:rest(6)
+  2. 0.1545        open_app p0 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra cr:extra me:filler br:extra l:extra e:extra tonight:extra
+utt final [new note about 日本語 text]
+  1. 1.0000 COMMIT new_note p2 [text=text] new:exact note:exact about:exact {text}:rest(1)
+  2. 0.2429        open_app p0 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra text:extra
+utt final [new note about ünïcödé]
+  1. 1.0000 COMMIT new_note p2 [text=nïcödé] new:exact note:exact about:exact {text}:rest(3)
+  2. 0.1889        open_app p0 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra n:extra c:extra d:extra
+utt final [set volume to 99999999999999999999]
+  1. 0.6053 maybe  volume_set p1 [] set:exact volume:exact to:exact 99999999999999999999:extra [{n}]:missing
+utt final [set volume to 123456789]
+  1. 1.0000 COMMIT volume_set p1 [n=123456789] set:exact volume:exact to:exact 123456789>{n}:int
+utt final [set volume to -5]
+  1. 1.0000 COMMIT volume_set p1 [n=5] set:exact volume:exact to:exact 5>{n}:int
+utt final [set volume to ٣]
+  1. 0.6970 maybe  volume_set p1 [] set:exact volume:exact to:exact [{n}]:missing
+utt final [what's up, say hello!]
+  1. 0.6667 maybe  greet p3 [] whats:extra up:extra say:exact hello:exact
+utt final [say    hello]
+  1. 1.0000 COMMIT greet p3 [] say:exact hello:exact
+utt final [say	hello]
+  1. 1.0000 COMMIT greet p3 [] say:exact hello:exact
+utt final [SAY HELLO]
+  1. 1.0000 COMMIT greet p3 [] say:exact hello:exact
+utt final [open Ｓafari]
+  1. 0.9250 COMMIT open_app p0 [app=Safari] open:exact afari>{app}:fuzzy
+utt final [new note about it's   spaced   out   ]
+  1. 1.0000 COMMIT new_note p2 [text=it's   spaced   out] new:exact note:exact about:exact {text}:rest(3)
+  2. 0.1889        open_app p0 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra its:extra spaced:extra out:extra
+utt final [open\safari]
+  1. 1.0000 COMMIT open_app p0 [app=Safari] open:exact safari>{app}:exact
+utt final [""]
+  (no candidates)
+utt final [open " safari]
+  1. 1.0000 COMMIT open_app p0 [app=Safari] open:exact safari>{app}:exact
+utt final [open café racer]
+  1. 1.0000 COMMIT open_app p0 [app=Café Racer] open:exact caf_racer>{app}:exact

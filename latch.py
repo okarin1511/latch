@@ -1,0 +1,602 @@
+"""latch: a deterministic command layer between voice agents and macOS.
+
+  latch match "<text>" [--final] [--json] [-k N]   rank hooks for a (partial) transcript; "-" reads lines from stdin
+  latch run "<text>" [--dry-run]                    execute the top hook if it scores >= 0.8
+  latch serve [-addr 127.0.0.1:8060]                live decision view (display only, never executes)
+  latch demo [--force]                              write a demo registry of harmless hooks
+  latch sync [--dry-run]                            add your macOS Shortcuts as suggested hooks
+  latch bench [--hooks 200] [--utts 1000]           matcher benchmark
+
+The registry is ~/.latch/commands.json (or $LATCH_REGISTRY, or --registry PATH). This file is the
+CPython side (JSON, subprocess, HTTP); the matcher in matcher.py is Flint's typed subset and is
+compiled natively through flintlang.jit when latch runs under `flint run`.
+"""
+import argparse
+import atexit
+import json
+import os
+import re
+import shlex
+import statistics
+import subprocess
+import sys
+import time
+import unicodedata
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import matcher
+
+try:
+    from flintlang import jit as flint_jit, jit_report
+except ImportError:  # plain python3: the matcher runs as ordinary Python
+    flint_jit = None
+    jit_report = None
+
+RANK = flint_jit(matcher.rank) if flint_jit else matcher.rank
+
+KINDS = ("shortcut", "shell", "osascript", "open_app", "url")
+SLOT_TYPES = ("int", "appname", "rest")
+SLOT_RE = re.compile(r"\{([^{}]*)\}")
+APP_DIRS = ("/Applications", "/Applications/Utilities", "/System/Applications",
+            "/System/Applications/Utilities", os.path.expanduser("~/Applications"))
+VENDORS = ("Google ", "Microsoft ", "Adobe ", "JetBrains ")
+FOLD = {"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
+        " ": " ", "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE",
+        "ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D"}
+HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html")
+
+
+class LatchError(Exception):
+    pass
+
+
+if os.environ.get("FLINT_REPORT") == "1" and jit_report:
+    @atexit.register
+    def _report():
+        for (mod, name, sig), how in sorted(jit_report().items()):
+            sys.stderr.write(f"flint jit: {mod}.{name}({', '.join(sig)}) -> {how}\n")
+
+
+def matcher_runtime():
+    """'native', 'python: <why>' or 'cpython' for the matcher's rank(), from what actually ran."""
+    if not jit_report:
+        return "cpython (not running under flint)"
+    hows = [how for (mod, name, sig), how in jit_report().items() if name == "rank"]
+    return hows[-1] if hows else "python (rank() never got a native signature)"
+
+
+# ---------------------------------------------------------------- registry
+
+def default_registry_path():
+    """$LATCH_REGISTRY, else ~/.latch/commands.json, else ./commands.json when HOME isn't writable."""
+    env = os.environ.get("LATCH_REGISTRY")
+    if env:
+        return env
+    home = os.path.expanduser("~/.latch")
+    if os.path.isdir(home) or os.access(os.path.expanduser("~"), os.W_OK):
+        return os.path.join(home, "commands.json")
+    return os.path.abspath("commands.json")
+
+
+def parse_phrase(phrase):
+    """Slots of one phrase as [(name, type)], validated."""
+    slots = []
+    for m in SLOT_RE.finditer(phrase):
+        name, _, typ = m.group(1).partition(":")
+        name, typ = name.strip(), (typ.strip() or "rest")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            raise LatchError(f"bad slot name {{{m.group(1)}}} in {phrase!r}")
+        if typ not in SLOT_TYPES:
+            raise LatchError(f"slot {{{m.group(1)}}} in {phrase!r}: type must be one of {', '.join(SLOT_TYPES)}")
+        slots.append((name, typ))
+    if any(t == "rest" for _, t in slots[:-1]):
+        raise LatchError(f"{phrase!r}: a rest slot must be the last thing in the phrase")
+    if not matcher.tokenize(fold(SLOT_RE.sub(" ", phrase))[0])[0]:
+        raise LatchError(f"{phrase!r} needs at least one literal word")
+    return slots
+
+
+def load_registry(path):
+    try:
+        with open(path) as f:
+            reg = json.load(f)
+    except FileNotFoundError:
+        raise LatchError(f"no registry at {path} - run `latch demo` to create one") from None
+    except (OSError, json.JSONDecodeError) as e:
+        raise LatchError(f"cannot read {path}: {e}") from None
+    hooks = reg.get("hooks") if isinstance(reg, dict) else None
+    if not isinstance(hooks, list) or not hooks:
+        raise LatchError(f"{path}: expected {{\"hooks\": [...]}} with at least one hook")
+    seen = set()
+    for i, h in enumerate(hooks):
+        where = f"{path}: hook #{i + 1}"
+        if not isinstance(h, dict):
+            raise LatchError(f"{where} is not an object")
+        hid = h.get("id")
+        if not isinstance(hid, str) or not hid:
+            raise LatchError(f"{where}: missing id")
+        if hid in seen:
+            raise LatchError(f"{where}: duplicate id {hid!r}")
+        seen.add(hid)
+        if h.get("kind") not in KINDS:
+            raise LatchError(f"{where} ({hid}): kind must be one of {', '.join(KINDS)}")
+        if not isinstance(h.get("action"), str) or not h["action"]:
+            raise LatchError(f"{where} ({hid}): missing action")
+        if not isinstance(h.get("destructive"), bool):
+            raise LatchError(f"{where} ({hid}): destructive must be true or false")
+        phrases = h.get("phrases")
+        if not isinstance(phrases, list) or not phrases or not all(isinstance(p, str) for p in phrases):
+            raise LatchError(f"{where} ({hid}): phrases must be a non-empty list of strings")
+        h["_slots"] = {}
+        for p in phrases:
+            for name, typ in parse_phrase(p):
+                if h["_slots"].get(name, typ) != typ:
+                    raise LatchError(f"{where} ({hid}): slot {name} has two types")
+                h["_slots"][name] = typ
+    aliases = reg.get("apps", {})
+    if not isinstance(aliases, dict):
+        raise LatchError(f"{path}: apps must be an object of alias -> app name")
+    return hooks, aliases, reg.get("scan_apps", True) is not False
+
+
+def installed_apps():
+    names = set()
+    for d in APP_DIRS:
+        try:
+            names.update(e[:-4] for e in os.listdir(d) if e.endswith(".app"))
+        except OSError:
+            continue
+    return sorted(names)
+
+
+def app_table(aliases, scan=True):
+    """(alias, canonical) pairs: every installed app (unless scan is off), vendor-less names, and the
+    registry's aliases (whose targets count as apps too)."""
+    apps = installed_apps() if scan else []
+    apps = sorted(set(apps) | {str(c) for c in aliases.values()})
+    pairs = [(a, a) for a in apps]
+    have = {a.lower() for a in apps}
+    for a in apps:
+        for v in VENDORS:
+            if a.startswith(v) and a[len(v):].lower() not in have:
+                pairs.append((a[len(v):], a))
+    for alias, canon in sorted(aliases.items()):
+        pairs.append((str(alias), str(canon)))
+    return pairs
+
+
+def fold(text):
+    """ASCII version of text plus, for every folded char, the index of the original char it came from
+    (one extra entry at the end). Accents fold (cafe), unknown symbols become spaces."""
+    out, src = [], []
+    for i, ch in enumerate(text):
+        if ord(ch) < 128:
+            rep = ch
+        else:
+            rep = FOLD.get(ch)
+            if rep is None:
+                rep = "".join(c for c in unicodedata.normalize("NFKD", ch)
+                              if ord(c) < 128 and not unicodedata.combining(c)) or " "
+        out.append(rep)
+        src.extend([i] * len(rep))
+    src.append(len(text))
+    return "".join(out), src
+
+
+class Engine:
+    """The prepared registry (flat typed lists) plus the hooks they came from."""
+
+    def __init__(self, hooks, app_pairs):
+        self.hooks = hooks
+        phrases, owner, self.phrases = [], [], []
+        for i, h in enumerate(hooks):
+            for p in h["phrases"]:
+                phrases.append(fold(p)[0])
+                owner.append(i)
+                self.phrases.append(p)
+        # Everything handed to the native matcher must be ASCII: one non-ASCII string anywhere in a list
+        # sends the whole call back to Python. So utterances and phrases go in folded, and app names go
+        # in as indexes ("3") that unpack() maps back to the real name.
+        self.apps = [c for _, c in app_pairs]
+        self.reg = matcher.prepare(phrases, owner, [fold(a)[0] for a, _ in app_pairs],
+                                   [str(i) for i in range(len(app_pairs))])
+
+    def rank_many(self, texts, final, top_k=matcher.TOPK):
+        folded = [fold(t) for t in texts]
+        res = RANK([f for f, _ in folded], [1 if final else 0] * len(texts), *self.reg, len(self.hooks), top_k)
+        return self.unpack(texts, folded, res)
+
+    def rank(self, text, final, top_k=matcher.TOPK):
+        return self.rank_many([text], final, top_k)[0]
+
+    def unpack(self, texts, folded, res):
+        count, hook, phrase, score, why, nslots, sname, sval, sstart, send = res
+        out, r, s = [], 0, 0
+        for u, text in enumerate(texts):
+            ftext, src = folded[u]
+            rows = []
+            for _ in range(count[u]):
+                h = self.hooks[hook[r]]
+                slots = {}
+                for _ in range(nslots[r]):
+                    val = sval[s]
+                    typ = h["_slots"].get(sname[s])
+                    if typ == "rest":  # keep the speaker's own spelling
+                        val = text[src[sstart[s]]:src[send[s] - 1] + 1]
+                    elif typ == "appname":
+                        val = self.apps[int(val)]
+                    slots[sname[s]] = val
+                    s += 1
+                sc = score[r]
+                rows.append({"hook": h["id"], "score": round(sc, 4), "decision":
+                             "commit" if sc >= matcher.COMMIT else "suggest" if sc >= matcher.SUGGEST else "low",
+                             "phrase": self.phrases[phrase[r]],
+                             "slots": slots, "why": why[r].split(" ") if why[r] else [],
+                             "kind": h["kind"], "destructive": h["destructive"]})
+                r += 1
+            out.append({"text": text, "matched_as": ftext, "results": rows})
+        return out
+
+
+def engine_for(path):
+    hooks, aliases, scan = load_registry(path)
+    return Engine(hooks, app_table(aliases, scan))
+
+
+# ---------------------------------------------------------------- actions
+
+def applescript_quote(v):
+    return v.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def render(hook, slots):
+    """(argv, display) for a hook with its filled slots. Slot values are escaped for the action's kind."""
+    kind, tmpl = hook["kind"], hook["action"]
+    escape = {"shell": shlex.quote, "osascript": applescript_quote,
+              "url": lambda v: urllib.parse.quote(v, safe="")}.get(kind, lambda v: v)
+    missing = []
+
+    def sub(m):
+        name = m.group(1)
+        if name not in hook["_slots"]:
+            return m.group(0)  # not a slot (an AppleScript record, a literal brace...)
+        if name not in slots:
+            missing.append(name)
+            return m.group(0)
+        return escape(slots[name])
+
+    action = re.sub(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", sub, tmpl)
+    if missing:
+        raise LatchError(f"{hook['id']}: slot(s) {', '.join(missing)} not filled")
+    argv = {"shortcut": ["shortcuts", "run", action], "shell": ["/bin/sh", "-c", action],
+            "osascript": ["osascript", "-e", action], "open_app": ["open", "-a", action],
+            "url": ["open", action]}[kind]
+    return argv, " ".join(shlex.quote(a) for a in argv)
+
+
+# ---------------------------------------------------------------- commands
+
+def fmt_table(r, elapsed_us=None):
+    lines = []
+    state = "final" if r.get("final") else "partial"
+    t = f"{elapsed_us:.0f} us, matcher {matcher_runtime()}" if elapsed_us is not None else ""
+    lines.append(f"{r['text']!r} ({state}{'; matched as ' + repr(r['matched_as']) if r['matched_as'] != r['text'] else ''})"
+                 + (f"  [{t}]" if t else ""))
+    if not r["results"]:
+        lines.append("  no candidates")
+        return "\n".join(lines)
+    lines.append(f"  {'score':>6}  {'':6}  {'hook':<16} {'slots':<24} why")
+    for x in r["results"]:
+        mark = {"commit": "COMMIT", "suggest": "maybe", "low": ""}[x["decision"]]
+        slots = ", ".join(f"{k}={v}" for k, v in x["slots"].items()) or "-"
+        lines.append(f"  {x['score']:6.3f}  {mark:6}  {x['hook']:<16} {slots:<24} {' '.join(x['why'])}")
+    return "\n".join(lines)
+
+
+def cmd_match(a):
+    eng = engine_for(a.registry)
+    texts = [line.rstrip("\n") for line in sys.stdin] if a.text == "-" else [a.text]
+    eng.rank("", a.final)  # the first call loads (or compiles) the native matcher; keep it out of the timing
+    t0 = time.perf_counter()
+    rs = eng.rank_many(texts, a.final, a.k)
+    us = (time.perf_counter() - t0) * 1e6 / max(1, len(texts))
+    for r in rs:
+        r["final"] = a.final
+        print(json.dumps(r, ensure_ascii=False) if a.json else fmt_table(r, None if a.no_timing else us))
+    return 0
+
+
+def confirm(prompt):
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    answer = sys.stdin.readline()
+    return answer.strip().lower() in ("y", "yes")
+
+
+def cmd_run(a):
+    eng = engine_for(a.registry)
+    r = eng.rank(a.text, True, 2)
+    res = r["results"]
+    if not res or res[0]["score"] < matcher.COMMIT:
+        best = f" (best: {res[0]['hook']} at {res[0]['score']:.3f})" if res else ""
+        print(f"latch: no hook reaches {matcher.COMMIT} for {a.text!r}{best}; nothing run")
+        return 1
+    top = res[0]
+    if len(res) > 1 and res[1]["score"] >= matcher.COMMIT and res[1]["score"] == top["score"]:
+        print(f"latch: {top['hook']} and {res[1]['hook']} tie at {top['score']:.3f}; refusing to guess")
+        return 1
+    hook = next(h for h in eng.hooks if h["id"] == top["hook"])
+    argv, shown = render(hook, top["slots"])
+    slots = ", ".join(f"{k}={v}" for k, v in top["slots"].items())
+    print(f"{top['hook']} ({top['score']:.3f}{'; ' + slots if slots else ''}): {shown}")
+    if a.dry_run:
+        print("dry run: not executed" + (" (destructive: would ask y/N first)" if hook["destructive"] else ""))
+        return 0
+    if hook["destructive"] and not confirm(f"{top['hook']} is marked destructive. Run it? [y/N] "):
+        print("not run")
+        return 1
+    sys.stdout.flush()
+    try:
+        p = subprocess.run(argv, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"latch: {top['hook']} failed: {e}")
+        return 1
+    if p.returncode != 0:
+        print(f"latch: {top['hook']} exited with {p.returncode}")
+    return p.returncode
+
+
+DEMO = {
+    "apps": {"chrome": "Google Chrome", "vs code": "Visual Studio Code", "settings": "System Settings"},
+    "hooks": [
+        {"id": "open_app", "kind": "open_app", "action": "{app}", "destructive": False,
+         "phrases": ["open {app:appname}", "launch {app:appname}", "start {app:appname}", "switch to {app:appname}"]},
+        {"id": "quit_app", "kind": "osascript", "action": "tell application \"{app}\" to quit", "destructive": True,
+         "phrases": ["quit {app:appname}", "close {app:appname}"]},
+        {"id": "volume_set", "kind": "osascript", "action": "set volume output volume {n}", "destructive": False,
+         "phrases": ["set volume to {n:int}", "volume {n:int}"]},
+        {"id": "volume_up", "kind": "osascript", "destructive": False,
+         "action": "set volume output volume ((output volume of (get volume settings)) + 10)",
+         "phrases": ["volume up", "turn it up", "louder"]},
+        {"id": "volume_down", "kind": "osascript", "destructive": False,
+         "action": "set volume output volume ((output volume of (get volume settings)) - 10)",
+         "phrases": ["volume down", "turn it down", "quieter"]},
+        {"id": "mute", "kind": "osascript", "action": "set volume with output muted", "destructive": False,
+         "phrases": ["mute", "mute the sound", "be quiet"]},
+        {"id": "unmute", "kind": "osascript", "action": "set volume without output muted", "destructive": False,
+         "phrases": ["unmute", "unmute the sound", "sound on"]},
+        {"id": "new_note", "kind": "osascript", "destructive": False,
+         "action": "tell application \"Notes\" to make new note with properties {body:\"{text}\"}",
+         "phrases": ["new note about {text:rest}", "take a note {text:rest}", "note that {text:rest}"]},
+        {"id": "web_search", "kind": "url", "action": "https://duckduckgo.com/?q={text}", "destructive": False,
+         "phrases": ["search for {text:rest}", "search the web for {text:rest}", "look up {text:rest}"]},
+        {"id": "downloads", "kind": "shell", "action": "open \"$HOME/Downloads\"", "destructive": False,
+         "phrases": ["open downloads", "show downloads", "show my downloads"]},
+        {"id": "what_time", "kind": "shell", "action": "date '+%A %d %B, %H:%M'", "destructive": False,
+         "phrases": ["what time is it", "what day is it", "show the date"]},
+    ],
+}
+
+
+def write_registry(path, reg):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(reg, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def cmd_demo(a):
+    if os.path.exists(a.registry) and not a.force:
+        print(f"latch: {a.registry} already exists; pass --force to replace it with the demo registry")
+        return 1
+    write_registry(a.registry, DEMO)
+    print(f"wrote {len(DEMO['hooks'])} demo hooks to {a.registry}")
+    print("try:  latch match \"open saf\"   latch run --dry-run \"set volume to 30\"   latch serve")
+    return 0
+
+
+def slug(name):
+    return re.sub(r"[^a-z0-9]+", "_", fold(name)[0].lower()).strip("_") or "shortcut"
+
+
+def cmd_sync(a):
+    try:
+        p = subprocess.run(["shortcuts", "list"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise LatchError(f"`shortcuts list` failed: {e}") from None
+    if p.returncode != 0:
+        raise LatchError(f"`shortcuts list` exited {p.returncode}: {p.stderr.strip()}")
+    names = [n.strip() for n in p.stdout.splitlines() if n.strip()]
+    try:
+        with open(a.registry) as f:
+            reg = json.load(f)
+    except FileNotFoundError:
+        reg = {"hooks": []}
+    except (OSError, json.JSONDecodeError) as e:
+        raise LatchError(f"cannot read {a.registry}: {e}") from None
+    have = {h.get("id") for h in reg.get("hooks", [])}
+    added = []
+    for name in names:
+        words = " ".join(matcher.tokenize(fold(name)[0])[0])
+        hid = "shortcut." + slug(name)
+        if not words or hid in have:
+            continue
+        have.add(hid)
+        # A shortcut can do anything, so synced hooks start destructive (always confirm); flip it per hook.
+        added.append({"id": hid, "kind": "shortcut", "action": name, "destructive": True,
+                      "phrases": [words, "run " + words]})
+    for h in added:
+        print(f"  {h['id']:<32} {' | '.join(h['phrases'])}")
+    if a.dry_run:
+        print(f"dry run: {len(added)} of {len(names)} shortcuts would be added to {a.registry}")
+        return 0
+    reg.setdefault("hooks", []).extend(added)
+    write_registry(a.registry, reg)
+    print(f"added {len(added)} of {len(names)} shortcuts to {a.registry} (marked destructive; edit the JSON to relax)")
+    return 0
+
+
+def cmd_bench(a):
+    phrases, owner, utts, finals = matcher.synth(a.hooks, a.utts, 7)
+    apps = matcher.SYN_APPS.split(",")
+    reg = matcher.prepare(phrases, owner, apps, apps)
+    RANK(utts[:2], finals[:2], *reg, a.hooks, 1)  # first call compiles (cached on disk afterwards)
+    batch = []
+    for _ in range(a.repeat):
+        t0 = time.perf_counter()
+        res = RANK(utts, finals, *reg, a.hooks, 1)
+        batch.append(time.perf_counter() - t0)
+    per = []
+    for u in range(len(utts)):
+        t0 = time.perf_counter()
+        RANK([utts[u]], [finals[u]], *reg, a.hooks, 1)
+        per.append(time.perf_counter() - t0)
+    empty = []
+    for _ in range(len(utts)):
+        t0 = time.perf_counter()
+        RANK([""], [1], *reg, a.hooks, 1)
+        empty.append(time.perf_counter() - t0)
+    tb = statistics.median(batch)
+    print(f"latch bench: {a.hooks} hooks ({len(phrases)} phrases) x {len(utts)} utterances, matcher {matcher_runtime()}")
+    print(f"  python {sys.version.split()[0]} ({sys.executable})")
+    print(f"  batch    (1 call, {len(utts)} utterances, median of {a.repeat}): {len(utts) / tb:10.0f} utt/s   "
+          f"{tb * 1e6 / len(utts):8.1f} us/utt mean")
+    print(f"  per-call (1 call per utterance):               {len(utts) / sum(per):10.0f} utt/s   "
+          f"{statistics.median(per) * 1e6:8.1f} us/utt median   p90 {sorted(per)[int(len(per) * 0.9)] * 1e6:.1f} us")
+    print(f"  call overhead (empty utterance, nothing to score):                       "
+          f"{statistics.median(empty) * 1e6:8.1f} us/call median")
+    print("  " + matcher.bench_summary(len(phrases), utts, res[0], res[1], res[3]))
+    return 0
+
+
+# ---------------------------------------------------------------- serve
+
+class Server:
+    def __init__(self, path):
+        self.path = path
+        self.mtime = None
+        self.engine = None
+        self.error = None
+        self.html = open(HTML_PATH, "rb").read()
+
+    def current(self):
+        """The engine for the registry as it is now; reloads when the file changes."""
+        try:
+            m = os.stat(self.path).st_mtime_ns
+        except OSError:
+            m = -1
+        if m != self.mtime:
+            self.mtime = m
+            try:
+                self.engine, self.error = engine_for(self.path), None
+            except LatchError as e:
+                self.engine, self.error = None, str(e)
+        return self.engine
+
+
+def make_handler(srv, allowed_hosts):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            return
+
+        def send(self, code, body, ctype):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.headers.get("Host", "") not in allowed_hosts:  # DNS-rebinding guard
+                return self.send(403, b"forbidden host\n", "text/plain")
+            url = urllib.parse.urlsplit(self.path)
+            if url.path == "/":
+                return self.send(200, srv.html, "text/html; charset=utf-8")
+            if url.path == "/api/rank":
+                q = urllib.parse.parse_qs(url.query)
+                text = q.get("q", [""])[0][:2000]
+                final = q.get("final", ["0"])[0] == "1"
+                eng = srv.current()
+                if eng is None:
+                    body = {"error": srv.error}
+                else:
+                    t0 = time.perf_counter()
+                    body = eng.rank(text, final, 6)
+                    body["elapsed_us"] = round((time.perf_counter() - t0) * 1e6, 1)
+                    body["final"] = final
+                    body["runtime"] = matcher_runtime()
+                    body["registry"] = srv.path
+                    body["hooks"] = len(eng.hooks)
+                return self.send(200, json.dumps(body, ensure_ascii=False).encode(), "application/json")
+            return self.send(404, b"not found\n", "text/plain")
+
+    return Handler
+
+
+def cmd_serve(a):
+    host, _, port = a.addr.rpartition(":")
+    if host == "localhost":
+        host = "127.0.0.1"
+    if host != "127.0.0.1":
+        raise LatchError(f"latch serve binds 127.0.0.1 only (got {a.addr!r})")
+    try:
+        port = int(port)
+    except ValueError:
+        raise LatchError(f"bad port in {a.addr!r}") from None
+    srv = Server(a.registry)
+    if srv.current() is None:
+        raise LatchError(srv.error)
+    srv.engine.rank("open", False)  # compile the matcher before the first keystroke
+    httpd = HTTPServer((host, port), make_handler(srv, {f"127.0.0.1:{port}", f"localhost:{port}"}))
+    print(f"latch serve: http://127.0.0.1:{port}/  ({len(srv.engine.hooks)} hooks from {a.registry}; "
+          f"matcher {matcher_runtime()}; display only, nothing is executed)", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="latch", description="deterministic command layer for voice agents")
+    ap.add_argument("--registry", default=None, help="registry JSON (default ~/.latch/commands.json)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("match", help="rank hooks for a transcript")
+    p.add_argument("text", help='transcript text, or "-" to read one per line from stdin')
+    p.add_argument("--final", action="store_true", help="the utterance is complete (no prefix credit)")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--no-timing", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("-k", type=int, default=matcher.TOPK, help="candidates to show")
+    p = sub.add_parser("run", help="execute the top hook if it scores >= 0.8")
+    p.add_argument("text")
+    p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("serve", help="live decision view on 127.0.0.1")
+    p.add_argument("-addr", "--addr", default="127.0.0.1:8060")
+    p = sub.add_parser("demo", help="write the demo registry")
+    p.add_argument("--force", action="store_true")
+    p = sub.add_parser("sync", help="add macOS Shortcuts as suggested hooks")
+    p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("bench", help="matcher benchmark")
+    p.add_argument("--hooks", type=int, default=200)
+    p.add_argument("--utts", type=int, default=1000)
+    p.add_argument("--repeat", type=int, default=5)
+    a = ap.parse_args(argv)
+    a.registry = a.registry or default_registry_path()
+    cmds = {"match": cmd_match, "run": cmd_run, "serve": cmd_serve, "demo": cmd_demo, "sync": cmd_sync,
+            "bench": cmd_bench}
+    try:
+        return cmds[a.cmd](a)
+    except LatchError as e:
+        sys.stderr.write(f"latch: error: {e}\n")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

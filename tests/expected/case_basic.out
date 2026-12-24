@@ -1,0 +1,91 @@
+utt partial [o]
+  1. 0.2625        open_app p0 [] o>open:prefix [{app}]:missing
+utt partial [op]
+  1. 0.3250        open_app p0 [] op>open:prefix [{app}]:missing
+utt partial [open]
+  1. 0.5000 maybe  open_app p0 [] open:exact [{app}]:missing
+utt partial [open s]
+  1. 0.7500 maybe  open_app p0 [app=Slack] open:exact s>{app}:prefix
+  2. 0.2000        quit_app p3 [app=Slack] open:extra [quit]:missing s>{app}:prefix
+  3. 0.1786        mute p14 [] open:extra [mute]:missing [the]:missing s>sound:prefix
+utt partial [open saf]
+  1. 0.8250 COMMIT open_app p0 [app=Safari] open:exact saf>{app}:prefix
+  2. 0.2600        quit_app p3 [app=Safari] open:extra [quit]:missing saf>{app}:prefix
+utt partial [open safari]
+  1. 1.0000 COMMIT open_app p0 [app=Safari] open:exact safari>{app}:exact
+  2. 0.4000        quit_app p3 [app=Safari] open:extra [quit]:missing safari>{app}:exact
+utt final [open safari]
+  1. 1.0000 COMMIT open_app p0 [app=Safari] open:exact safari>{app}:exact
+  2. 0.4000        quit_app p3 [app=Safari] open:extra [quit]:missing safari>{app}:exact
+utt final [please open safari]
+  1. 1.0000 COMMIT open_app p0 [app=Safari] please:filler open:exact safari>{app}:exact
+  2. 0.4000        quit_app p3 [app=Safari] please:filler open:extra [quit]:missing safari>{app}:exact
+utt final [can you launch spotify now]
+  1. 1.0000 COMMIT open_app p1 [app=Spotify] can:filler you:filler launch:exact spotify>{app}:exact now:filler
+  2. 0.4000        quit_app p3 [app=Spotify] can:filler you:filler launch:extra [quit]:missing spotify>{app}:exact now:filler
+utt final [open spottify]
+  1. 0.9250 COMMIT open_app p0 [app=Spotify] open:exact spottify>{app}:fuzzy
+  2. 0.3400        quit_app p3 [app=Spotify] open:extra [quit]:missing spottify>{app}:fuzzy
+utt final [opne slack]
+  1. 0.9250 COMMIT open_app p0 [app=Slack] opne>open:fuzzy slack>{app}:exact
+  2. 0.4000        quit_app p3 [app=Slack] opne:extra [quit]:missing slack>{app}:exact
+utt final [open visual studio code]
+  1. 1.0000 COMMIT open_app p0 [app=Visual Studio Code] open:exact visual_studio_code>{app}:exact
+  2. 0.4000        quit_app p3 [app=Visual Studio Code] open:extra [quit]:missing visual_studio_code>{app}:exact
+utt partial [open visual stu]
+  1. 0.7750 maybe  open_app p0 [app=Visual Studio Code] open:exact visual_stu>{app}:prefix
+  2. 0.2200        quit_app p3 [app=Visual Studio Code] open:extra [quit]:missing visual_stu>{app}:prefix
+utt final [open vs code]
+  1. 1.0000 COMMIT open_app p0 [app=Visual Studio Code] open:exact vs_code>{app}:exact
+  2. 0.4000        quit_app p3 [app=Visual Studio Code] open:extra [quit]:missing vs_code>{app}:exact
+utt final [open chrome]
+  1. 1.0000 COMMIT open_app p0 [app=Google Chrome] open:exact chrome>{app}:exact
+  2. 0.4000        quit_app p3 [app=Google Chrome] open:extra [quit]:missing chrome>{app}:exact
+utt final [set volume to 50]
+  1. 1.0000 COMMIT volume_set p5 [n=50] set:exact volume:exact to:exact 50>{n}:int
+  2. 0.3333        volume_up p7 [] set:extra volume:exact to:filler 50:extra [up]:missing
+  3. 0.3333        volume_down p10 [] set:extra volume:exact to:filler 50:extra [down]:missing
+utt final [set volume to fifty]
+  1. 1.0000 COMMIT volume_set p5 [n=50] set:exact volume:exact to:exact fifty>{n}:int
+  2. 0.3333        volume_up p7 [] set:extra volume:exact to:filler fifty:extra [up]:missing
+  3. 0.3333        volume_down p10 [] set:extra volume:exact to:filler fifty:extra [down]:missing
+utt final [volume twenty five]
+  1. 1.0000 COMMIT volume_set p6 [n=25] volume:exact twenty_five>{n}:int
+  2. 0.3333        volume_up p7 [] volume:exact twenty:extra five:extra [up]:missing
+  3. 0.3333        volume_down p10 [] volume:exact twenty:extra five:extra [down]:missing
+utt final [set volume 30 percent]
+  1. 0.9091 COMMIT volume_set p5 [n=30] set:exact volume:exact [to]:missing 30>{n}:int percent:filler
+  2. 0.3333        volume_up p7 [] set:extra volume:exact 30:extra percent:filler [up]:missing
+  3. 0.3333        volume_down p10 [] set:extra volume:exact 30:extra percent:filler [down]:missing
+utt final [turn it up]
+  1. 1.0000 COMMIT volume_up p8 [] turn:exact it:exact up:exact
+  2. 0.5714 maybe  volume_down p11 [] turn:exact it:exact up:extra [down]:missing
+utt final [volume up]
+  1. 1.0000 COMMIT volume_up p7 [] volume:exact up:exact
+  2. 0.4000        volume_set p6 [] volume:exact up:extra [{n}]:missing
+  3. 0.4000        volume_down p10 [] volume:exact up:extra [down]:missing
+utt final [mute]
+  1. 1.0000 COMMIT mute p13 [] mute:exact
+utt final [mute the sound]
+  1. 1.0000 COMMIT mute p14 [] mute:exact the:exact sound:exact
+utt final [new note about buy milk and eggs]
+  1. 1.0000 COMMIT new_note p15 [text=buy milk and eggs] new:exact note:exact about:exact {text}:rest(4)
+  2. 0.1889        open_app p0 [app=Notes] new:extra [open]:missing note>{app}:fuzzy about:extra buy:extra milk:extra and:filler eggs:extra
+  3. 0.1889        quit_app p3 [app=Notes] new:extra [quit]:missing note>{app}:fuzzy about:extra buy:extra milk:extra and:filler eggs:extra
+utt final [take a note call mom tomorrow.]
+  1. 1.0000 COMMIT new_note p16 [text=call mom tomorrow.] take:exact a:exact note:exact {text}:rest(3)
+  2. 0.2125        open_app p0 [app=Notes] take:extra a:filler [open]:missing note>{app}:fuzzy call:extra mom:extra tomorrow:extra
+  3. 0.2125        quit_app p3 [app=Notes] take:extra a:filler [quit]:missing note>{app}:fuzzy call:extra mom:extra tomorrow:extra
+utt final [search for flint compiler]
+  1. 1.0000 COMMIT web_search p17 [text=flint compiler] search:exact for:exact {text}:rest(2)
+utt final [show foto library]
+  1. 0.9333 COMMIT show_photo p19 [] show:exact foto>photo:phonetic library:exact
+utt final [quit spotify]
+  1. 1.0000 COMMIT quit_app p3 [app=Spotify] quit:exact spotify>{app}:exact
+  2. 0.4000        open_app p0 [app=Spotify] quit:extra [open]:missing spotify>{app}:exact
+utt final [banana]
+  (no candidates)
+utt final []
+  (no candidates)
+utt final [!!!]
+  (no candidates)

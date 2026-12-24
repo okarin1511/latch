@@ -1,0 +1,49 @@
+# fixed registry + utterances: ranking, prefix credit, fuzzy, phonetic, fillers, misses
+app Safari
+app Notes
+app Spotify
+app Slack
+app Visual Studio Code
+app Google Chrome
+app chrome = Google Chrome
+app vs code = Visual Studio Code
+hook open_app | open {app:appname} | launch {app:appname} | start {app:appname}
+hook quit_app | quit {app:appname} | close {app:appname}
+hook volume_set | set volume to {n:int} | volume {n:int}
+hook volume_up | volume up | turn it up | louder
+hook volume_down | volume down | turn it down | quieter
+hook mute | mute | mute the sound
+hook new_note | new note about {text:rest} | take a note {text:rest}
+hook web_search | search for {text:rest} | google {text:rest}
+hook show_photo | show photo library
+utt o
+utt op
+utt open
+utt open s
+utt open saf
+utt open safari
+final open safari
+final please open safari
+final can you launch spotify now
+final open spottify
+final opne slack
+final open visual studio code
+utt open visual stu
+final open vs code
+final open chrome
+final set volume to 50
+final set volume to fifty
+final volume twenty five
+final set volume 30 percent
+final turn it up
+final volume up
+final mute
+final mute the sound
+final new note about buy milk and eggs
+final take a note call mom tomorrow.
+final search for flint compiler
+final show foto library
+final quit spotify
+final banana
+final
+final !!!

@@ -1,0 +1,75 @@
+#!/bin/sh
+# latch tests. Every program here must print the same under `flint run` and python3, and the same as
+# the golden output in tests/expected/. `tests/run.sh --update` rewrites the golden files from python3.
+#   1. matcher.py case drivers   (flint compiles the whole program natively)
+#   2. latch match --json        (flint runs latch.py hybrid; matcher.rank is jit-compiled)
+#   3. latch run --dry-run       (rendering + escaping of actions)
+#   4. destructive confirm       (a harmless probe hook: declined must not run, accepted must)
+#   5. bench checksum            (same ranking on 300 synthetic utterances, whole-native vs python3)
+cd "$(dirname "$0")/.." || exit 2
+FLINT="${FLINT:-$(command -v flint)}"
+[ -n "$FLINT" ] || { echo "set FLINT to the flint binary"; exit 2; }
+export FLINT
+PY="${PYTHON:-python3}"
+out="$(mktemp -d)"
+trap 'rm -rf "$out"' EXIT
+update=0; [ "$1" = "--update" ] && update=1
+mkdir -p tests/expected
+fail=0; n=0
+
+check() {  # name, flint output file, python output file
+  n=$((n + 1))
+  if ! cmp -s "$2" "$3"; then
+    echo "FAIL $1: flint and python3 differ"; diff "$2" "$3" | head -20; fail=$((fail + 1)); return
+  fi
+  if [ $update = 1 ]; then cp "$3" "tests/expected/$1.out"; echo "updated $1"; return; fi
+  if ! cmp -s "$3" "tests/expected/$1.out"; then
+    echo "FAIL $1: differs from tests/expected/$1.out"; diff "tests/expected/$1.out" "$3" | head -20; fail=$((fail + 1)); return
+  fi
+  echo "ok   $1 ($(wc -l < "$3" | tr -d ' ') lines identical)"
+}
+
+for c in tests/cases/*.case; do
+  name="case_$(basename "$c" .case)"
+  "$FLINT" run matcher.py case < "$c" > "$out/$name.flint" 2>&1
+  "$PY" matcher.py case < "$c" > "$out/$name.py" 2>&1
+  check "$name" "$out/$name.flint" "$out/$name.py"
+done
+
+R=tests/registry.json
+for mode in partial final; do
+  flag=""; [ $mode = final ] && flag="--final"
+  bin/latch --registry $R match - --json $flag < tests/utterances.txt > "$out/m.flint" 2>&1
+  LATCH_CPYTHON=1 PYTHON="$PY" bin/latch --registry $R match - --json $flag < tests/utterances.txt > "$out/m.py" 2>&1
+  check "match_$mode" "$out/m.flint" "$out/m.py"
+done
+
+: > "$out/r.flint"; : > "$out/r.py"
+while IFS= read -r line; do
+  bin/latch --registry $R run --dry-run "$line" >> "$out/r.flint" 2>&1; echo "exit $?" >> "$out/r.flint"
+  LATCH_CPYTHON=1 bin/latch --registry $R run --dry-run "$line" >> "$out/r.py" 2>&1; echo "exit $?" >> "$out/r.py"
+done < tests/run_cases.txt
+check run_dry "$out/r.flint" "$out/r.py"
+
+for ans in n y ""; do
+  echo "$ans" | bin/latch --registry $R run "run the probe answer=$ans" >> "$out/c.flint" 2>&1; echo "exit $?" >> "$out/c.flint"
+  echo "$ans" | LATCH_CPYTHON=1 bin/latch --registry $R run "run the probe answer=$ans" >> "$out/c.py" 2>&1; echo "exit $?" >> "$out/c.py"
+done
+check confirm "$out/c.flint" "$out/c.py"
+
+"$FLINT" run matcher.py bench 50 300 > "$out/b.flint" 2>&1
+"$PY" matcher.py bench 50 300 > "$out/b.py" 2>&1
+check bench_checksum "$out/b.flint" "$out/b.py"
+
+# The CLI results above would be identical even if the matcher silently ran in Python, so also check
+# that under flint it really ran native for every call.
+n=$((n + 1))
+how="$(FLINT_REPORT=1 bin/latch --registry $R match - --final < tests/utterances.txt 2>&1 >/dev/null | grep 'matcher.rank')"
+case "$how" in
+  *"-> native") echo "ok   matcher_native (${how##*-> })" ;;
+  *) echo "FAIL matcher_native: $how"; fail=$((fail + 1)) ;;
+esac
+
+[ -e /tmp/latch-pwned ] && { echo "FAIL: a slot value was executed by the shell"; fail=$((fail + 1)); }
+echo "$((n - fail))/$n passed"
+[ $fail = 0 ]

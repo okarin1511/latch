@@ -1,0 +1,9 @@
+probe (1.000; word=answer=n): /bin/sh -c 'echo PROBE-RAN answer=n'
+probe is marked destructive. Run it? [y/N] not run
+exit 1
+probe (1.000; word=answer=y): /bin/sh -c 'echo PROBE-RAN answer=y'
+probe is marked destructive. Run it? [y/N] PROBE-RAN answer=y
+exit 0
+probe (1.000; word=answer=): /bin/sh -c 'echo PROBE-RAN answer='
+probe is marked destructive. Run it? [y/N] not run
+exit 1

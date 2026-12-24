@@ -1,0 +1,28 @@
+latch: no hook reaches 0.8 for 'open saf' (best: open_app at 0.400); nothing run
+exit 1
+volume_set (1.000; n=30): osascript -e 'set volume output volume 30'
+dry run: not executed
+exit 0
+new_note (1.000; text=say "hi" \ then {text} bye): osascript -e 'tell application "Notes" to make new note with properties {body:"say \"hi\" \\ then {text} bye"}'
+dry run: not executed
+exit 0
+web_search (1.000; text=a&b c?d=1 #x): open 'https://duckduckgo.com/?q=a%26b%20c%3Fd%3D1%20%23x'
+dry run: not executed
+exit 0
+web_search (1.000; text=crème brûlée): open 'https://duckduckgo.com/?q=cr%C3%A8me%20br%C3%BBl%C3%A9e'
+dry run: not executed
+exit 0
+downloads (1.000): /bin/sh -c 'open "$HOME/Downloads"'
+dry run: not executed
+exit 0
+what_time (1.000): /bin/sh -c 'date '"'"'+%A %d %B, %H:%M'"'"''
+dry run: not executed
+exit 0
+quit_app (1.000; app=Spotify): osascript -e 'tell application "Spotify" to quit'
+dry run: not executed (destructive: would ask y/N first)
+exit 0
+probe (1.000; word=touch /tmp/latch-pwned); rm -rf ~/nothing 'quoted'): /bin/sh -c 'echo PROBE-RAN '"'"'touch /tmp/latch-pwned); rm -rf ~/nothing '"'"'"'"'"'"'"'"'quoted'"'"'"'"'"'"'"'"''"'"''
+dry run: not executed (destructive: would ask y/N first)
+exit 0
+latch: no hook reaches 0.8 for 'banana'; nothing run
+exit 1

@@ -1,0 +1,10 @@
+open saf
+set volume to 30
+new note about say "hi" \ then {text} bye
+search for a&b c?d=1 #x
+look up crème brûlée
+open downloads
+what time is it
+quit spotify
+probe $(touch /tmp/latch-pwned); rm -rf ~/nothing 'quoted'
+banana

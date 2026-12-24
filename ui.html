@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>latch live view</title>
+<style>
+  :root {
+    --bg: #0d0f12; --panel: #15181d; --line: #242931; --text: #d9dee5; --dim: #7c8591;
+    --bar: #3b4452; --suggest: #c9a23a; --commit: #3ccf7f; --miss: #8a4b4b; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 16px 60px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+  .note { color: var(--dim); font-size: 12px; }
+  .inputrow { display: flex; gap: 8px; }
+  #q { flex: 1; min-width: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+       padding: 12px 14px; font: 18px var(--mono); outline: none; }
+  #q:focus { border-color: #3a4250; }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; cursor: pointer; font-size: 13px; }
+  button:hover { border-color: #3a4250; }
+  .status { display: flex; gap: 14px; flex-wrap: wrap; margin: 10px 2px 14px; color: var(--dim); font: 12px var(--mono); }
+  .status b { color: var(--text); font-weight: 500; }
+  #banner { height: 46px; border-radius: 8px; margin-bottom: 14px; display: flex; align-items: center; padding: 0 14px;
+            font: 15px var(--mono); border: 1px dashed var(--line); color: var(--dim); transition: background .25s, color .25s, border-color .25s; }
+  #banner.commit { border: 1px solid var(--commit); color: var(--bg); background: var(--commit); }
+  #banner.flash { animation: flash .5s ease-out; }
+  @keyframes flash { from { transform: scale(1.025); box-shadow: 0 0 0 6px rgba(60,207,127,.35); } to { transform: none; box-shadow: none; } }
+  #list { position: relative; }
+  .cand { position: absolute; left: 0; right: 0; height: 74px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line);
+          border-radius: 8px; transition: transform .22s ease, opacity .22s ease; }
+  .cand.commit { border-color: var(--commit); }
+  .top { display: flex; align-items: center; gap: 10px; }
+  .score { font: 13px var(--mono); width: 48px; text-align: right; }
+  .hook { font: 13px var(--mono); width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track { flex: 1; height: 8px; background: #1d2128; border-radius: 4px; position: relative; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: var(--bar); border-radius: 4px; transition: width .2s ease, background .2s; }
+  .fill.suggest { background: var(--suggest); } .fill.commit { background: var(--commit); }
+  .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: #4a5260; }
+  .slots { font: 12px var(--mono); width: 190px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot { display: inline-block; border: 1px solid #2f5f46; color: #9fe3bd; border-radius: 4px; padding: 0 5px; margin-left: 4px; animation: pop .3s; }
+  @keyframes pop { from { transform: scale(1.3); background: #2f5f46; } to { transform: none; } }
+  .why { margin-top: 8px; font: 11.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+  .why span { margin-right: 8px; }
+  .why .exact { color: var(--text); } .why .prefix { color: var(--suggest); } .why .fuzzy, .why .phonetic { color: #8fb4ff; }
+  .why .missing { color: var(--miss); } .why .slotw { color: #9fe3bd; } .why .extra { color: #b07a7a; }
+  #log { margin-top: 18px; font: 12px var(--mono); color: var(--dim); }
+  #log div { padding: 2px 0; border-bottom: 1px solid #181b20; }
+  #log b { color: var(--commit); font-weight: 500; }
+  .empty { color: var(--dim); padding: 14px 2px; }
+  @media (max-width: 560px) { .hook { width: 84px; } .slots { width: 96px; } .score { width: 40px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>latch</h1>
+    <span class="note">live decision view. Display only: nothing typed here is ever executed.</span>
+  </header>
+  <div class="inputrow">
+    <input id="q" autocomplete="off" spellcheck="false" placeholder="start typing a command, e.g. open saf..." autofocus>
+    <button id="replay" title="stream the current text back in at speaking pace">replay</button>
+  </div>
+  <div class="status">
+    <span>state <b id="st">partial</b> (Enter = end of utterance)</span>
+    <span>decision <b id="lat">-</b></span>
+    <span>matcher <b id="rt">-</b></span>
+    <span id="reg"></span>
+  </div>
+  <div id="banner">no commit yet: a hook commits at 0.80</div>
+  <div id="list"></div>
+  <div id="log"></div>
+</main>
+<script>
+"use strict";
+const ROW = 84, q = document.getElementById("q"), list = document.getElementById("list");
+const banner = document.getElementById("banner"), logEl = document.getElementById("log");
+let seq = 0, shown = 0, final = false, committed = null, rows = new Map(), lastSlots = new Map(), replayTimer = null;
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+function whyClass(item) {
+  const how = item.slice(item.lastIndexOf(":") + 1);
+  if (item.includes("{") && how !== "missing") return "slotw";
+  if (how.startsWith("rest")) return "slotw";
+  return how;
+}
+
+function row(hook) {
+  let r = rows.get(hook);
+  if (r) return r;
+  r = el("div", "cand");
+  const top = el("div", "top");
+  r.score = el("span", "score"); r.hook = el("span", "hook", hook); r.track = el("div", "track");
+  r.fill = el("div", "fill"); r.track.append(r.fill);
+  for (const t of [0.5, 0.8]) { const k = el("div", "tick"); k.style.left = (t * 100) + "%"; r.track.append(k); }
+  r.slots = el("span", "slots"); r.why = el("div", "why");
+  top.append(r.score, r.hook, r.track, r.slots); r.append(top, r.why);
+  r.style.opacity = 0; list.append(r); rows.set(hook, r);
+  return r;
+}
+
+function render(data) {
+  document.getElementById("lat").textContent = data.elapsed_us !== undefined ? data.elapsed_us + " us" : "-";
+  document.getElementById("rt").textContent = data.runtime || "-";
+  document.getElementById("reg").textContent = data.hooks ? data.hooks + " hooks" : "";
+  if (data.error) { list.innerHTML = ""; rows.clear(); list.append(el("div", "empty", data.error)); return; }
+  const res = data.results, live = new Set(res.map(x => x.hook));
+  for (const [hook, r] of rows) if (!live.has(hook)) { r.remove(); rows.delete(hook); lastSlots.delete(hook); }
+  list.querySelectorAll(".empty").forEach(e => e.remove());
+  if (!res.length) list.append(el("div", "empty", data.text ? "no candidates" : "waiting for text"));
+  list.style.height = (res.length * ROW) + "px";
+  res.forEach((x, i) => {
+    const r = row(x.hook);
+    r.style.transform = `translateY(${i * ROW}px)`; r.style.opacity = 1;
+    r.className = "cand" + (x.decision === "commit" ? " commit" : "");
+    r.score.textContent = x.score.toFixed(3);
+    r.fill.style.width = (x.score * 100) + "%";
+    r.fill.className = "fill " + x.decision;
+    const before = lastSlots.get(x.hook) || {};
+    r.slots.textContent = "";
+    for (const [k, v] of Object.entries(x.slots)) {
+      const s = el("span", "slot", k + "=" + v);
+      if (before[k] === v) s.style.animation = "none";
+      r.slots.append(s);
+    }
+    lastSlots.set(x.hook, x.slots);
+    r.why.textContent = "";
+    for (const w of x.why) r.why.append(el("span", whyClass(w), w));
+  });
+  const top = res[0];
+  const now = top && top.decision === "commit" ? top.hook : null;
+  if (now) {
+    const slots = Object.entries(top.slots).map(([k, v]) => k + "=" + v).join(", ");
+    banner.textContent = "COMMIT  " + now + (slots ? "  (" + slots + ")" : "") + "  at " + top.score.toFixed(3);
+  } else {
+    banner.textContent = top ? "no commit: best is " + top.hook + " at " + top.score.toFixed(3) : "no commit yet: a hook commits at 0.80";
+  }
+  if (now !== committed) {
+    banner.className = "";
+    if (now) {
+      void banner.offsetWidth; banner.className = "commit flash";
+      const line = el("div"); line.append(el("b", "", "COMMIT " + now), document.createTextNode("  after \"" + data.text + "\"  (" + data.elapsed_us + " us)"));
+      logEl.prepend(line);
+      while (logEl.children.length > 12) logEl.lastChild.remove();
+    }
+    committed = now;
+  }
+}
+
+async function update() {
+  const my = ++seq;
+  document.getElementById("st").textContent = final ? "final" : "partial";
+  try {
+    const r = await fetch("/api/rank?final=" + (final ? 1 : 0) + "&q=" + encodeURIComponent(q.value));
+    const data = await r.json();
+    if (my < shown) return;   // a newer answer is already on screen
+    shown = my; render(data);
+  } catch (e) { /* server gone: keep the last view */ }
+}
+
+q.addEventListener("input", () => { final = false; update(); });
+q.addEventListener("keydown", e => { if (e.key === "Enter") { final = true; update(); } });
+document.getElementById("replay").addEventListener("click", () => {
+  const text = q.value; let i = 0;
+  if (replayTimer) clearInterval(replayTimer);
+  q.value = ""; final = false; update();
+  replayTimer = setInterval(() => {
+    if (i >= text.length) { clearInterval(replayTimer); replayTimer = null; final = true; update(); return; }
+    q.value += text[i++]; update();
+  }, 70);
+});
+update();
+</script>
+</body>
+</html>
