@@ -102,8 +102,8 @@ There are no dependencies beyond Python 3.9+ and, for the native matcher, Flint.
 | --- | --- |
 | `latch match "<text>" [--final] [--json] [-k N]` | Ranks every hook. Without `--final` the last word may still be in progress and gets prefix credit. `-` reads one transcript per line from stdin. |
 | `latch run "<text>" [--dry-run]` | Runs the top hook only if it commits (as a finished utterance). If two hooks tie at the top, it refuses. A destructive hook always asks y/N on stdin. |
-| `latch listen [--dry-run] [--final-lines]` | Follows a streaming transcript on stdin and shows the live decision. It only runs a hook when an utterance is final and its top hook commits. Destructive hooks confirm on the terminal, not stdin, and are refused when there's no terminal. |
-| `latch serve [-addr 127.0.0.1:8060]` | The live view in the screenshot. It binds 127.0.0.1 only (any other address is an error), checks the Host header, and never executes anything. |
+| `latch listen [--dry-run] [--final-lines] [--serve ADDR] [--front APP]` | Follows a streaming transcript on stdin and shows the live decision. It only runs a hook when an utterance is final and its top hook commits. Destructive hooks confirm on the terminal, not stdin, and are refused when there's no terminal. `--serve 127.0.0.1:8060` also streams every update to that `latch serve`. |
+| `latch serve [-addr 127.0.0.1:8060]` | The live view in the screenshot. You can type into it, or stream a transcript in with `latch listen --serve`. It binds 127.0.0.1 only (any other address is an error), checks the Host header, and never executes anything. |
 | `latch demo [--force]` | Writes the demo registry. It won't overwrite an existing one unless you pass `--force`. |
 | `latch sync [--dry-run] [--names-from FILE]` | Reads `shortcuts list` and adds each Shortcut as a hook, with phrases taken from its name ("ExpenseUpdate" becomes "expense update"). |
 | `latch bench` | The matcher benchmark (see below). |
@@ -153,6 +153,25 @@ stream.cpp prints them (generated from its printf calls by `tests/fixtures/make_
 made-up speech). I haven't run it against a live microphone yet. Leave `--dry-run` on until you
 trust your registry. Anything else that prints partial transcripts can be wrapped the same way. A
 recognizer with a JSON API can print one `{"text": ..., "final": ...}` object per update.
+
+**Watching it in the live view.** Start `bin/latch serve`, open http://127.0.0.1:8060/, and add
+`--serve 127.0.0.1:8060` to `listen`:
+
+```sh
+./build/bin/whisper-stream -m models/ggml-base.en.bin --step 500 --length 5000 2>/dev/null \
+  | /path/to/latch/bin/latch listen --dry-run --serve 127.0.0.1:8060
+```
+
+listen posts every partial and final to serve's `POST /api/transcript` as
+`{"text", "final", "front"}`. serve ranks each one and pushes it to the page over server-sent
+events (`GET /api/events`), so the view follows the speech word by word. Here it is mid-sentence,
+replaying `tests/fixtures/whisper_sliding.txt`:
+
+![latch serve following a whisper-stream transcript: holding new_note at 0.850 while the text is still growing](docs/stream.png)
+
+serve still only displays. The transcript endpoint only accepts `application/json`, so a web page
+can't post to it without a CORS preflight, which serve never answers, and it refuses a cross-site
+`Origin`. Running the hooks stays with `listen`, on final utterances only.
 
 ## Hooks
 
@@ -296,7 +315,11 @@ outputs must be identical, and they must match the golden files in `tests/expect
   confirm on (it must not run).
 - `latch sync` turns a fixed list of Shortcut names into phrases.
 - `latch serve` answers the same JSON under both, serves the page, rejects a foreign Host header and
-  refuses to bind anything but 127.0.0.1.
+  refuses to bind anything but 127.0.0.1. Both whisper fixtures stream through `listen --serve`, and
+  an `/api/events` listener must get every update listen showed, in order. The transcript endpoint
+  must refuse text/plain, a cross-site Origin and a bad body.
+- Hooks scoped to the frontmost app go through the native build (`tests/cases/front.case`) and the
+  CLI (`tests/front.json`), including the scoped-beats-unscoped tie rule and name/bundle id lookup.
 - The Skyfall adapter gives the same decisions under both, and the Swift client
   (`integrations/skyfall/swift/LatchTier.swift`, compiled with `swiftc` when it's there) decodes
   them into the same steps.

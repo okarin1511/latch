@@ -68,6 +68,7 @@
     <span>state <b id="st">partial</b> (Enter = end of utterance)</span>
     <span>decision <b id="lat">-</b></span>
     <span>matcher <b id="rt">-</b></span>
+    <span>input <b id="src">typing</b></span>
     <span id="reg"></span>
   </div>
   <div id="banner">no commit yet: a hook commits at 0.80</div>
@@ -176,6 +177,21 @@ document.getElementById("replay").addEventListener("click", () => {
   }, 70);
 });
 update();
+
+// A transcript stream (`latch listen --serve 127.0.0.1:PORT`) shows up here as it is spoken. The
+// latest update wins, typed or streamed; streamed text fills the box so it can be replayed or edited.
+if (window.EventSource) {
+  const stream = new EventSource("/api/events");
+  stream.onmessage = ev => {
+    const data = JSON.parse(ev.data);
+    if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
+    q.value = data.text; final = data.final; shown = ++seq;
+    document.getElementById("st").textContent = final ? "final" : "partial";
+    document.getElementById("src").textContent = "voice stream" + (data.front ? " (front " + data.front + ")" : "");
+    render(data);
+  };
+}
+q.addEventListener("input", () => { document.getElementById("src").textContent = "typing"; });
 </script>
 </body>
 </html>
