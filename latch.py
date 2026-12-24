@@ -404,22 +404,65 @@ def hypotheses(fd):
             return
 
 
-def parse_hypothesis(piece, end, final_lines):
-    """(text, final) for one stream piece, or None to skip it. JSON lines look like
-    {"text": "...", "final": true}; a plain line is a partial unless final_lines is set, and a
-    blank line (or the end of the stream) finishes the utterance heard so far: ("", True)."""
-    if piece.lstrip().startswith("{"):
-        try:
-            obj = json.loads(piece)
-        except json.JSONDecodeError:
-            obj = None
-        if isinstance(obj, dict) and isinstance(obj.get("text"), str):
-            return obj["text"], bool(obj.get("final", obj.get("is_final", False)))
-        sys.stderr.write(f"latch: skipping a line that isn't {{\"text\": ..., \"final\": ...}}: {piece[:80]!r}\n")
-        return None
-    if not piece.strip():
-        return ("", True) if end in ("\n", "") else None
-    return piece.strip(), final_lines and end == "\n"
+ANNOTATION_RE = re.compile(r"\[[^\]]*\]")  # whisper's [BLANK_AUDIO], [Start speaking], [00:00:00.000 --> ...]
+VAD_RE = re.compile(r"### Transcription \d+ (START|END)\b")
+
+
+def clean(text):
+    """Recognizer text without its non-speech annotations: anything in [brackets], and a piece that is
+    only a (parenthetical) such as whisper's "(keyboard clicking)"."""
+    text = ANNOTATION_RE.sub(" ", text).strip()
+    return "" if text.startswith("(") and text.endswith(")") else text
+
+
+def utterances(pieces, final_lines):
+    """(text, final) updates from stream pieces (see hypotheses()). Plain lines are partials of one
+    utterance unless final_lines is set; a blank line or the end of the stream makes the last one
+    final. JSON lines say {"text": ..., "final": ...} themselves. Two whisper.cpp formats need no
+    flags: once a line is rewritten with \r (whisper-stream's sliding window), a newline ends the
+    utterance, and with --step 0 each "### Transcription N START ... END" block is one utterance."""
+    heard = ""
+    block = None  # segments of a whisper-stream VAD block, while inside one
+    for piece, end in pieces:
+        if end == "\r":
+            final_lines = True
+        if piece.lstrip().startswith("{"):
+            try:
+                obj = json.loads(piece)
+            except json.JSONDecodeError:
+                obj = None
+            if isinstance(obj, dict) and isinstance(obj.get("text"), str):
+                text, final = obj["text"].strip(), bool(obj.get("final", obj.get("is_final", False)))
+                heard = "" if final else text
+                if text:
+                    yield text, final
+                continue
+            sys.stderr.write(f"latch: skipping a line that isn't {{\"text\": ..., \"final\": ...}}: {piece[:80]!r}\n")
+            continue
+        vad = VAD_RE.match(piece.strip())
+        if vad:
+            if vad.group(1) == "START":
+                block = []
+            elif block is not None:
+                if block:
+                    yield " ".join(block), True
+                block = None
+            heard = ""
+            continue
+        text = clean(piece)
+        if block is not None:
+            if text and end != "~":
+                block.append(text)
+                yield " ".join(block), False
+            continue
+        if not text:
+            if end in ("\n", "") and heard:
+                yield heard, True
+                heard = ""
+            continue
+        final = final_lines and end == "\n"
+        heard = "" if final else text
+        yield text, final
 
 
 def tty_asker(enabled):
@@ -453,20 +496,13 @@ def cmd_listen(a):
     eng.rank("", False)  # load (or compile) the native matcher before the first word
     live = sys.stdout.isatty()
     ask = tty_asker(not a.no_tty)
-    heard, shown = "", None
+    shown = None
     if live:
         print(f"latch listen: {len(eng.hooks)} hooks, matcher {matcher_runtime()}"
               f"{', dry run' if a.dry_run else ''}. Ctrl-C to stop.", flush=True)
     try:
-        for piece, end in hypotheses(sys.stdin.fileno()):
-            got = parse_hypothesis(piece, end, a.final_lines)
-            if got is None:
-                continue
-            text, final = got
-            if final and not text:
-                text = heard
-            heard = "" if final else text
-            if not text or (not final and text == shown):
+        for text, final in utterances(hypotheses(sys.stdin.fileno()), a.final_lines):
+            if not final and text == shown:
                 continue
             shown = None if final else text
             r = eng.rank(text, final, a.k)

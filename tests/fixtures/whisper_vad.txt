@@ -1,0 +1,38 @@
+[Start speaking]
+
+### Transcription 0 START | t0 = 0 ms | t1 = 2000 ms
+
+[00:00:00.000 --> 00:00:01.000]   Open Safari.
+
+### Transcription 0 END
+
+### Transcription 1 START | t0 = 2000 ms | t1 = 4000 ms
+
+[00:00:00.000 --> 00:00:01.000]   [BLANK_AUDIO]
+
+### Transcription 1 END
+
+### Transcription 2 START | t0 = 4000 ms | t1 = 6000 ms
+
+[00:00:00.000 --> 00:00:01.000]   Set the volume to 30.
+
+### Transcription 2 END
+
+### Transcription 3 START | t0 = 6000 ms | t1 = 8000 ms
+
+[00:00:00.000 --> 00:00:01.000]   (keyboard clicking)
+
+### Transcription 3 END
+
+### Transcription 4 START | t0 = 8000 ms | t1 = 10000 ms
+
+[00:00:00.000 --> 00:00:01.000]   New note about
+[00:00:01.000 --> 00:00:02.000]   the launch plan.
+
+### Transcription 4 END
+
+### Transcription 5 START | t0 = 10000 ms | t1 = 12000 ms
+
+[00:00:00.000 --> 00:00:01.000]   What time is it?
+
+### Transcription 5 END

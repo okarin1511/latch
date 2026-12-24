@@ -1,17 +1,14 @@
-"""Writes a transcript stream the way whisper.cpp's whisper-stream prints it: each step rewrites the
-current line (ESC[2K + \\r) without a newline, flushed, and a newline ends the segment. Pauses between
-writes so the reader sees each step as its own chunk."""
+"""Replays a recorded whisper-stream fixture the way whisper-stream writes it: one flushed write per
+step (each step starts by clearing the line), with a pause between steps, so the reader sees the
+partials arrive live. Usage: python3 tests/feed.py tests/fixtures/whisper_sliding.txt"""
+import re
 import sys
 import time
 
-steps = [["open", "open saf", "open safari"], ["what time", "what time is it"], ["banana split"]]
+data = open(sys.argv[1], "rb").read()
 out = sys.stdout.buffer
-time.sleep(1.0)  # let the reader start up first
-for seg in steps:
-    for text in seg:
-        out.write(b"\x1b[2K\r" + b" " * 20 + b"\x1b[2K\r" + text.encode())
+for chunk in re.split(rb"(?=\x1b\[2K\r {100})", data):
+    if chunk:
+        out.write(chunk)
         out.flush()
-        time.sleep(0.3)
-    out.write(b"\n")
-    out.flush()
-    time.sleep(0.3)
+        time.sleep(0.05)

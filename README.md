@@ -124,20 +124,33 @@ There's no microphone code in latch. Some ways to get speech into it:
 (press the dictation key, or Fn twice), speak, and press Return. Each line you dictate is one
 utterance. The terminal only hands over whole lines, so you won't see partials this way.
 
-**whisper.cpp.** Its `whisper-stream` example transcribes the microphone continuously. It rewrites
-the current line as the hypothesis improves and ends it with a newline when the window is done,
-which is the rewritten-lines form above:
+**whisper.cpp.** Its `whisper-stream` example transcribes the microphone continuously. I read its
+source (`examples/stream/stream.cpp`) for the exact output. It writes the transcript to stdout and
+its logs to stderr, and it calls `fflush(stdout)` after every piece of text, so it streams fine
+through a pipe. It has two modes, and latch handles both without flags:
+
+- `--step N` (sliding window, the default). Every step clears the line (`ESC[2K`, `\r`, 100 spaces,
+  `ESC[2K`, `\r`) and prints the whole window's text again, with no newline. Every
+  `length/step - 1` steps it prints a newline and starts a new window. Each rewrite is a partial, and
+  the newline makes the line final: once latch sees a `\r` rewrite, a newline ends the utterance.
+- `--step 0` (VAD). Nothing comes out until you stop speaking. Then it prints a
+  `### Transcription N START | t0 = ... ms | t1 = ... ms` block with one timestamped line per
+  segment, and `### Transcription N END`. Each block is one final utterance.
+
+latch drops whisper's `[Start speaking]` line, `[BLANK_AUDIO]` and other bracketed annotations,
+the timestamps, and lines that are only a parenthetical like `(keyboard clicking)`.
 
 ```sh
 # in a whisper.cpp checkout: cmake -B build -DWHISPER_SDL2=ON && cmake --build build -j
 ./build/bin/whisper-stream -m models/ggml-base.en.bin --step 500 --length 5000 2>/dev/null \
-  | /path/to/latch/bin/latch listen --dry-run --final-lines
+  | /path/to/latch/bin/latch listen --dry-run
 ```
 
-Partials show up live, and each finished line runs its hook if one commits. Leave `--dry-run` on
-until you trust your registry. Anything else that prints partial transcripts can be wrapped the
-same way. A recognizer with a JSON API can print one `{"text": ..., "final": ...}` object per
-update.
+`tests/fixtures/whisper_sliding.txt` and `whisper_vad.txt` are both formats, byte for byte as
+stream.cpp prints them (generated from its printf calls by `tests/fixtures/make_whisper.py`, with
+made-up speech). I haven't run it against a live microphone yet. Leave `--dry-run` on until you
+trust your registry. Anything else that prints partial transcripts can be wrapped the same way. A
+recognizer with a JSON API can print one `{"text": ..., "final": ...}` object per update.
 
 ## Hooks
 
@@ -269,8 +282,9 @@ outputs must be identical, and they must match the golden files in `tests/expect
   and that a hook with an unfilled slot doesn't commit.
 - The destructive-confirm check uses a harmless `echo` probe hook. "n" or empty input must not
   run it; "y" must.
-- `latch listen` gets plain partials, `\r`-rewritten lines, JSON lines, a live whisper-stream-style
-  feed, and a destructive hook with no terminal to confirm on (it must not run).
+- `latch listen` gets plain partials, `\r`-rewritten lines, JSON lines, both whisper-stream formats
+  (from a file, and replayed live step by step), and a destructive hook with no terminal to
+  confirm on (it must not run).
 - `latch sync` turns a fixed list of Shortcut names into phrases.
 - `latch serve` answers the same JSON under both, serves the page, rejects a foreign Host header and
   refuses to bind anything but 127.0.0.1.
