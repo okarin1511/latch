@@ -82,3 +82,13 @@ Flint is Aseem's language: Python syntax compiled to native C++. The typed subse
 - Bench numbers, flint vs CPython, honestly presented.
 - Concrete language pain points, and anything that silently behaved differently from Python.
 - File tree, test results, and what was consciously left out.
+
+## v0.1 (after v0)
+
+- `latch listen`: streaming transcript on stdin (plain partial lines, `\r`-rewritten lines as
+  terminal recognizers print them, JSON lines `{"text", "final"}`); live decision in the terminal;
+  executes only on final + commit; destructive hooks confirm on /dev/tty and are refused without one.
+- A result with an unfilled slot never commits.
+- `latch sync` splits CamelCase names; `--names-from FILE` for offline use and tests.
+- Tests for serve, listen and sync; a check that the python3 side really is plain CPython.
+- The repo now lives on GitHub (private) and commits are small and pushed as they land.
