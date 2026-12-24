@@ -140,6 +140,7 @@ with its confirmations.
 - No Skyfall patch. The Swift above is a sketch of the call site. `LatchTier.swift` itself compiles
   and runs, but not inside Skyfall.
 - `run_hook` needs the new `PlannedAction` case, plus a confirmation policy for it in Skyfall's
-  `Safety.swift`.
-- Partial transcripts: Skyfall's voice session could stream partials to `latch serve`'s live view
-  while the user speaks. I haven't wired that up.
+  `Safety.swift`. [PROPOSAL.md](PROPOSAL.md) drafts that change. It hasn't been sent.
+- Partial transcripts: Skyfall's voice session could POST each partial to `latch serve`'s
+  `/api/transcript` (`{"text", "final", "front"}`, as `latch listen --serve` does) to drive the
+  live view while the user speaks. latch's side of that works; the Skyfall side isn't written.
