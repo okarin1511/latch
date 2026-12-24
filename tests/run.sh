@@ -76,6 +76,16 @@ for t in "listen.txt --dry-run" "listen_cr.txt --dry-run --final-lines" "listen_
 done
 check listen "$out/l.flint" "$out/l.py"
 
+# a live whisper-stream-style feed: which partials show depends on timing, so compare the finals and
+# decisions, and require the partial that only an unterminated (still open) line can produce.
+"$PY" tests/feed.py | bin/latch --registry $R listen --dry-run --final-lines > "$out/w.flint" 2>&1
+"$PY" tests/feed.py | LATCH_CPYTHON=1 bin/latch --registry $R listen --dry-run --final-lines > "$out/w.py" 2>&1
+for f in "$out/w.flint" "$out/w.py"; do
+  grep -q "^  \.\.\. 'what time is it'" "$f" || echo "MISSING open-line partial" >> "$f"
+  grep -v "^  \.\.\. " "$f" > "$f.d"
+done
+check listen_stream "$out/w.flint.d" "$out/w.py.d"
+
 # sync: Shortcut names (CamelCase, accents, emoji) become spoken phrases
 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.flint" 2>&1
 LATCH_CPYTHON=1 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.py" 2>&1

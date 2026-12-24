@@ -372,7 +372,8 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 def hypotheses(fd):
     """(text, end) for each piece of a transcript stream, as it arrives. end is "\r" (the recognizer
-    will rewrite this line, so it's a partial), "\n" (a full line) or "" (the stream ended).
+    will rewrite this line, so it's a partial), "\n" (a full line), "~" (the line so far, still
+    open) or "" (the stream ended).
     Reads raw chunks rather than lines so \r-rewritten partials show up live."""
     import codecs
     dec = codecs.getincrementaldecoder("utf-8")("replace")
@@ -391,6 +392,10 @@ def hypotheses(fd):
             if end == "\r" and buf.startswith("\n"):
                 end, buf = "\n", buf[1:]
             yield ANSI_RE.sub("", piece), end
+        if chunk and buf and not buf.lstrip().startswith("{"):
+            # The writer flushed text with no line end yet (a recognizer mid-line): show it now. It is
+            # yielded again, complete, when its \r or \n arrives.
+            yield ANSI_RE.sub("", buf).rstrip("\r"), "~"
         if not chunk:
             yield ANSI_RE.sub("", buf), ""  # whatever is left, or "" to finish the last utterance
             return
@@ -410,7 +415,7 @@ def parse_hypothesis(piece, end, final_lines):
         sys.stderr.write(f"latch: skipping a line that isn't {{\"text\": ..., \"final\": ...}}: {piece[:80]!r}\n")
         return None
     if not piece.strip():
-        return ("", True) if end != "\r" else None
+        return ("", True) if end in ("\n", "") else None
     return piece.strip(), final_lines and end == "\n"
 
 
