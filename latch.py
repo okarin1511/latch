@@ -536,14 +536,32 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "_", fold(name)[0].lower()).strip("_") or "shortcut"
 
 
+def shortcut_words(name):
+    """Spoken form of a Shortcut name: "ExpenseUpdate" -> "expense update", "Café Mode 2" -> "cafe mode 2"."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", fold(name)[0])
+    return " ".join(matcher.tokenize(spaced)[0])
+
+
+def shortcut_names(from_file):
+    if from_file:
+        try:
+            with open(from_file) as f:
+                listing = f.read()
+        except OSError as e:
+            raise LatchError(f"cannot read {from_file}: {e}") from None
+    else:
+        try:
+            p = subprocess.run(["shortcuts", "list"], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise LatchError(f"`shortcuts list` failed: {e}") from None
+        if p.returncode != 0:
+            raise LatchError(f"`shortcuts list` exited {p.returncode}: {p.stderr.strip()}")
+        listing = p.stdout
+    return [n.strip() for n in listing.splitlines() if n.strip()]
+
+
 def cmd_sync(a):
-    try:
-        p = subprocess.run(["shortcuts", "list"], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise LatchError(f"`shortcuts list` failed: {e}") from None
-    if p.returncode != 0:
-        raise LatchError(f"`shortcuts list` exited {p.returncode}: {p.stderr.strip()}")
-    names = [n.strip() for n in p.stdout.splitlines() if n.strip()]
+    names = shortcut_names(a.names_from)
     try:
         with open(a.registry) as f:
             reg = json.load(f)
@@ -554,7 +572,7 @@ def cmd_sync(a):
     have = {h.get("id") for h in reg.get("hooks", [])}
     added = []
     for name in names:
-        words = " ".join(matcher.tokenize(fold(name)[0])[0])
+        words = shortcut_words(name)
         hid = "shortcut." + slug(name)
         if not words or hid in have:
             continue
@@ -722,6 +740,7 @@ def main(argv):
     p.add_argument("--force", action="store_true")
     p = sub.add_parser("sync", help="add macOS Shortcuts as suggested hooks")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--names-from", metavar="FILE", help="read Shortcut names from FILE instead of `shortcuts list`")
     p = sub.add_parser("bench", help="matcher benchmark")
     p.add_argument("--hooks", type=int, default=200)
     p.add_argument("--utts", type=int, default=1000)

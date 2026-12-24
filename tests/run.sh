@@ -75,6 +75,11 @@ for t in "listen.txt --dry-run" "listen_cr.txt --dry-run --final-lines" "listen_
 done
 check listen "$out/l.flint" "$out/l.py"
 
+# sync: Shortcut names (CamelCase, accents, emoji) become spoken phrases
+bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.flint" 2>&1
+LATCH_CPYTHON=1 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.py" 2>&1
+check sync_dry "$out/s.flint" "$out/s.py"
+
 "$FLINT" run matcher.py bench 50 300 > "$out/b.flint" 2>&1
 "$PY" matcher.py bench 50 300 > "$out/b.py" 2>&1
 check bench_checksum "$out/b.flint" "$out/b.py"

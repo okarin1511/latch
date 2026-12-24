@@ -1,0 +1,7 @@
+  shortcut.expenseupdate           expense update | run expense update
+  shortcut.cafe_mode_2             cafe mode 2 | run cafe mode 2
+  shortcut.htmlexport              html export | run html export
+  shortcut.expense_update          expense update | run expense update
+  shortcut.turn_off_wi_fi          turn off wi fi | run turn off wi fi
+  shortcut.play_focus_mix          play focus mix | run play focus mix
+dry run: 6 of 6 shortcuts would be added to tests/registry.json

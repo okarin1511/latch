@@ -59,7 +59,7 @@ Commands:
 | `latch listen [--dry-run] [--final-lines]` | Follows a streaming transcript on stdin and shows the live decision. It only runs a hook when an utterance is final and its top hook commits. Destructive hooks confirm on the terminal, not stdin. |
 | `latch serve [-addr 127.0.0.1:8060]` | The live view. It binds 127.0.0.1 only (any other address is an error), checks the Host header, and never executes anything. |
 | `latch demo [--force]` | Writes the demo registry. It won't overwrite an existing one unless you pass `--force`. |
-| `latch sync [--dry-run]` | Reads `shortcuts list` and adds each Shortcut as a hook, with phrases taken from its name. |
+| `latch sync [--dry-run] [--names-from FILE]` | Reads `shortcuts list` and adds each Shortcut as a hook, with phrases taken from its name ("ExpenseUpdate" becomes "expense update"). |
 | `latch bench` | The matcher benchmark (see below). |
 
 To feed it real transcripts, pipe them in with one partial transcript per line, the way streaming
