@@ -231,8 +231,11 @@ class Engine:
                     slots[sname[s]] = val
                     s += 1
                 sc = score[r]
+                held = ""  # why a result that scores high enough still doesn't commit
+                if sc >= matcher.COMMIT and holes[r] > 0:
+                    held = "a slot is unfilled" if "}]:missing" in why[r] else "the text is still growing"
                 rows.append({"hook": h["id"], "score": round(sc, 4),
-                             "decision": ("low", "suggest", "commit")[matcher.decision(sc, holes[r])],
+                             "decision": ("low", "suggest", "commit")[matcher.decision(sc, holes[r])], "held": held,
                              "phrase": self.phrases[phrase[r]],
                              "slots": slots, "why": why[r].split(" ") if why[r] else [],
                              "kind": h["kind"], "destructive": h["destructive"]})

@@ -25,6 +25,7 @@
   .status b { color: var(--text); font-weight: 500; }
   #banner { height: 46px; border-radius: 8px; margin-bottom: 14px; display: flex; align-items: center; padding: 0 14px;
             font: 15px var(--mono); border: 1px dashed var(--line); color: var(--dim); transition: background .25s, color .25s, border-color .25s; }
+  #banner.held { border-color: var(--suggest); color: var(--suggest); }
   #banner.commit { border: 1px solid var(--commit); color: var(--bg); background: var(--commit); }
   #banner.flash { animation: flash .5s ease-out; }
   @keyframes flash { from { transform: scale(1.025); box-shadow: 0 0 0 6px rgba(60,207,127,.35); } to { transform: none; box-shadow: none; } }
@@ -136,10 +137,12 @@ function render(data) {
     const slots = Object.entries(top.slots).map(([k, v]) => k + "=" + v).join(", ");
     banner.textContent = "COMMIT  " + now + (slots ? "  (" + slots + ")" : "") + "  at " + top.score.toFixed(3);
   } else {
-    banner.textContent = top ? "no commit: best is " + top.hook + " at " + top.score.toFixed(3) : "no commit yet: a hook commits at 0.80";
+    banner.textContent = !top ? "no commit yet: a hook commits at 0.80"
+      : top.held ? "holding " + top.hook + " at " + top.score.toFixed(3) + ": " + top.held + (top.held.includes("growing") ? " (Enter ends the utterance)" : "")
+      : "no commit: best is " + top.hook + " at " + top.score.toFixed(3);
   }
+  if (!now) banner.className = top && top.held ? "held" : "";
   if (now !== committed) {
-    banner.className = "";
     if (now) {
       void banner.offsetWidth; banner.className = "commit flash";
       const line = el("div"); line.append(el("b", "", "COMMIT " + now), document.createTextNode("  after \"" + data.text + "\"  (" + data.elapsed_us + " us)"));
