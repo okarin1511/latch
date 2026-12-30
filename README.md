@@ -1,8 +1,10 @@
 <p align="center">
+  <a href="https://okarin1511.github.io/latch/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
     <img src="docs/logo-light.svg" alt="latch" width="240" height="72">
   </picture>
+  </a>
 </p>
 
 <h3 align="center">Say a command, and a hook you wrote runs. No model in the loop.</h3>
@@ -17,12 +19,14 @@
 </p>
 
 <p align="center">
+  <a href="https://okarin1511.github.io/latch/"><b>Website</b></a> &nbsp;|&nbsp;
   <a href="#quickstart"><b>Quickstart</b></a> &nbsp;|&nbsp;
   <a href="#hooks"><b>Hooks</b></a> &nbsp;|&nbsp;
   <a href="#feeding-it-real-speech"><b>Real speech</b></a> &nbsp;|&nbsp;
   <a href="#written-in-flint"><b>Flint</b></a> &nbsp;|&nbsp;
   <a href="integrations/skyfall/"><b>Skyfall</b></a> &nbsp;|&nbsp;
-  <a href="#limits"><b>Limits</b></a>
+  <a href="#limits"><b>Limits</b></a> &nbsp;|&nbsp;
+  <a href="CHANGELOG.md"><b>Changelog</b></a>
 </p>
 
 latch is a deterministic command layer between a voice agent and macOS. You register **hooks**:
