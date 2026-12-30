@@ -130,9 +130,9 @@ mkdir -p "$out/wc/build/bin" "$out/wc/models"; cp tests/fake_whisper.sh "$out/wc
 : > "$out/mw.flint"; : > "$out/mw.py"
 mic "$out/mw" -v --whisper "$out/wc/build/bin/whisper-stream"
 sed "s|$out|OUT|g" "$out/mw.flint" >> "$out/mic.flint"; sed "s|$out|OUT|g" "$out/mw.py" >> "$out/mic.py"
-for fail in mic model; do
+for broken in mic model; do
   LATCH_WHISPER=tests/fake_whisper.sh LATCH_WHISPER_MODEL=tests/fixtures/ggml-fake.bin TERM_PROGRAM=Apple_Terminal \
-    FAKE_WHISPER_FAIL=$fail mic "$out/mic" --dry-run
+    FAKE_WHISPER_FAIL=$broken mic "$out/mic" --dry-run
 done
 LATCH_WHISPER=tests/fake_whisper.sh mic "$out/mic" --model tests/fixtures/no-such-model.bin
 check mic "$out/mic.flint" "$out/mic.py"
