@@ -99,6 +99,7 @@ bin/latch match "open saf"              # ranked candidates, slots, and why
 bin/latch run --dry-run "set volume to thirty"
 bin/latch serve                         # http://127.0.0.1:8060/ - type and watch it decide
 bin/latch listen --dry-run --final-lines   # type or dictate lines; Return ends an utterance
+bin/latch mic --dry-run                 # speak: whisper.cpp on the mic, live view on :8060 (see Real speech)
 ```
 
 There are no dependencies beyond Python 3.9+ and, for the native matcher, Flint (`flint` on PATH, or
@@ -111,6 +112,7 @@ make a note, open Downloads and say the time. Nothing deletes or sends.
 | `latch run "<text>" [--dry-run]` | Runs the top hook only if it commits (as a finished utterance). If two hooks tie at the top, it refuses. A destructive hook always asks y/N on stdin. |
 | `latch check [-v]` | Says every phrase of every hook, with sample slot values, and checks it runs that hook: no tie, no other hook winning, no action slot a phrase leaves out. Also flags close calls, where another hook scores 0.8 or more on the same words. Exits 1 on an error. Run it after editing the registry or `latch sync`. |
 | `latch listen [--dry-run] [--final-lines] [--serve ADDR] [--front APP]` | Follows a streaming transcript on stdin and shows the live decision. Runs a hook only when an utterance is final and its top hook commits. Destructive hooks confirm on the terminal, not stdin, and are refused when there's no terminal. |
+| `latch mic [--dry-run] [--serve ADDR \| --no-serve] [--model PATH] [--whisper PATH] [-v] [-- WHISPER-ARGS]` | Starts whisper.cpp's `whisper-stream` on the microphone and follows its output exactly as `listen` does, with the live view running in the same process (default 127.0.0.1:8060). See [Feeding it real speech](#feeding-it-real-speech). |
 | `latch serve [-addr 127.0.0.1:8060]` | The live view above. Type into it, or stream a transcript in with `latch listen --serve`. Binds 127.0.0.1 only, checks the Host header, never executes anything. |
 | `latch demo [--force]` | Writes the demo registry. Won't overwrite an existing one without `--force`. |
 | `latch sync [--dry-run] [--names-from FILE]` | Adds each of your macOS Shortcuts as a hook, with phrases from its name ("ExpenseUpdate" becomes "expense update"). |
@@ -187,29 +189,68 @@ Phrases with no possible hit are skipped before the DP, which is most of them.
 
 ## Feeding it real speech
 
-latch has no microphone code. `latch listen` takes a transcript on stdin in three forms, mixed freely:
+latch has no speech recognition of its own. `latch mic` runs whisper.cpp for you; anything else that
+prints a transcript can be piped into `latch listen`.
 
-- **Plain lines.** Each line is the current partial hypothesis. A blank line, or the end of the
-  stream, makes the last one final. With `--final-lines`, every line is a finished utterance.
-- **Rewritten lines.** A `\r` means the recognizer is about to rewrite the line, so the text before it
-  is a partial. Terminal escape codes are stripped. This is how terminal recognizers print.
-- **JSON lines.** `{"text": "open saf", "final": false}` (`is_final` works too).
-
-**macOS dictation.** Run `bin/latch listen --dry-run --final-lines`, start dictation (the dictation
-key, or Fn twice), speak, press Return. Each line is one utterance; the terminal only hands over whole
-lines, so you won't see partials this way.
-
-**whisper.cpp.** Its `whisper-stream` example transcribes the microphone continuously, and latch reads
-both of its output modes without flags:
+**`latch mic`: one command.**
 
 ```sh
-# in a whisper.cpp checkout: cmake -B build -DWHISPER_SDL2=ON && cmake --build build -j
-./build/bin/whisper-stream -m models/ggml-base.en.bin --step 500 --length 5000 2>/dev/null \
-  | /path/to/latch/bin/latch listen --dry-run --serve 127.0.0.1:8060
+brew install whisper-cpp                # ships whisper-stream
+mkdir -p ~/.latch/models && curl -L -o ~/.latch/models/ggml-base.en.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+bin/latch mic --dry-run                 # speak, pause; open http://127.0.0.1:8060/ to watch
 ```
 
-With `--serve`, every partial and final also goes to a running `latch serve`, which pushes it to the
-page, so the live view follows the speech word by word:
+It starts `whisper-stream` on the default microphone, feeds its output through the same pipeline as
+`latch listen`, and serves the live view from the same process, so it's one terminal. Drop
+`--dry-run` to let committed hooks run. Ctrl-C stops both.
+
+- **Finding whisper-stream:** `--whisper`, then `$LATCH_WHISPER`, then `whisper-stream` on PATH, then
+  `~/whisper.cpp/build/bin`, a `whisper.cpp` checkout next to the latch checkout, and
+  `~/src/whisper.cpp`. Without Homebrew, build it in a whisper.cpp checkout with
+  `cmake -B build -DWHISPER_SDL2=ON && cmake --build build -j --config Release` (needs `brew install sdl2`).
+- **Finding the model:** `--model`, then `$LATCH_WHISPER_MODEL`, then `models/ggml-base.en.bin` in the
+  checkout whisper-stream was built in, then `~/.latch/models/ggml-base.en.bin`. If either is missing,
+  latch says how to get it.
+- **The live view** is on 127.0.0.1:8060 by default. `--serve 127.0.0.1:PORT` moves it, `--no-serve`
+  turns it off. If the port is already taken by a `latch serve`, mic streams to that one instead.
+- **whisper-stream's log** is hidden; `-v` shows it. Anything after `--` goes to whisper-stream, and
+  wins over latch's defaults: `bin/latch mic -- --step 500 --length 5000`.
+- **Microphone permission.** macOS asks the first time your terminal app uses the microphone. If
+  whisper-stream can't open it, latch says so and where to allow it: System Settings > Privacy &
+  Security > Microphone, turn on your terminal, then reopen the terminal. If it starts but never
+  hears anything, check the same setting; a denied microphone can also just deliver silence.
+
+**Why `--step 0 --length 3000`.** whisper-stream has two modes (details below), and latch only runs a
+hook on a final utterance, so what matters for a command is how soon a final arrives and whether
+the command arrives whole.
+
+- The sliding window (`--step 500 --length 5000`) prints a partial every half second, which looks
+  great in the live view, but it ends an utterance on a fixed clock, every 4.5 s, whatever you're
+  saying. A command waits up to 4.5 s for its final, and one spoken across a window boundary is cut in
+  two, and neither half commits.
+- VAD mode (`--step 0`) checks the last 2 s of audio every 100 ms, and transcribes as soon as the last
+  second has gone quiet compared to the rest. A short command is final roughly half a second to a
+  second after you stop, plus under 0.2 s of inference for base.en on an M4 Pro, and it isn't split
+  mid-command. The cost: no partials, so the live view updates once per command.
+- `--length 3000` is how much audio each transcription takes. After it fires, VAD mode waits 2 s
+  before it checks again, so a longer window would reach back into the previous command and transcribe
+  it a second time ("open safari. mute"). 3 s holds a spoken command; a long dictated note can lose its
+  start. For long free text, try `-- --length 5000`.
+
+**macOS dictation: nothing to install.** Run `bin/latch listen --dry-run --final-lines`, start
+dictation (the dictation key, or Fn twice), speak, press Return. Each line is one utterance; the
+terminal only hands over whole lines, so you won't see partials this way.
+
+**whisper-stream by hand.** `latch mic` is this pipe, with the defaults above:
+
+```sh
+whisper-stream -m models/ggml-base.en.bin --step 0 --length 3000 2>/dev/null \
+  | bin/latch listen --dry-run --serve 127.0.0.1:8060    # with `bin/latch serve` in another terminal
+```
+
+With `listen --serve`, every partial and final also goes to a running `latch serve`, which pushes it
+to the page; with the sliding window, the live view follows the speech word by word:
 
 ![latch serve following a whisper-stream transcript: holding new_note at 0.850 while the text is still growing](docs/stream.png)
 
@@ -315,7 +356,7 @@ Every check runs under both `flint run` and `python3`. The two outputs must be i
 match the golden files in `tests/expected/`.
 
 <details>
-<summary><b>What the 22 checks cover</b></summary>
+<summary><b>What the 23 checks cover</b></summary>
 
 - `tests/cases/*.case` through the whole-program build: ranking, prefix credit, fuzzy and phonetic
   matches, slot filling (including several slots in one phrase), free text on partial input, unicode,
@@ -326,6 +367,10 @@ match the golden files in `tests/expected/`.
 - Destructive confirm, with a harmless `echo` probe hook: "n" or empty input must not run it; "y" must.
 - `latch listen`: plain partials, `\r`-rewritten lines, JSON lines, both whisper-stream formats (from a
   file, and replayed live step by step), and a destructive hook with no terminal to confirm on.
+- `latch mic`: a stand-in whisper-stream (`tests/fake_whisper.sh`, via `$LATCH_WHISPER`) replays both
+  recorded sessions through the listen pipeline, so it runs without a microphone. Also the arguments
+  it's given, the model found in its checkout, and the one-line errors for a microphone it can't open,
+  a model it can't load and a missing model.
 - `latch sync`: a fixed list of Shortcut names into phrases.
 - `latch check`: seeded registry problems (a tie, an action slot a phrase can't fill, an app slot with
   no apps, near misses) are found, and the other test registries come out clean.
@@ -346,9 +391,10 @@ match the golden files in `tests/expected/`.
 
 ## Limits
 
-- **Not yet tried on a live microphone.** The whisper-stream formats come from its source and are
-  replayed from fixtures; nobody has spoken into it end to end yet.
-- **No speech recognition of its own.** Pipe transcripts in.
+- **Barely tried on a live microphone.** macOS dictation has been used live. `latch mic` has started
+  and stopped cleanly against the real whisper-stream, but its defaults are reasoned from
+  whisper-stream's source, not tuned on real speech yet. The tests replay recorded formats.
+- **No speech recognition of its own.** `latch mic` runs whisper.cpp; otherwise pipe transcripts in.
 - **macOS only.**
 - **English only.** The filler and number words are English, and text that isn't Latin script reaches
   the matcher as separators, so a hook can't trigger on Japanese, for example.
