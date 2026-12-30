@@ -1,0 +1,15 @@
+ERROR shortcut.open_safari 'open safari': open_app and shortcut.open_safari tie at 1.000; refusing to guess
+WARN  shortcut.open_safari 'run open safari': close call: open_app scores 0.800 on it too
+ERROR volume_set           'max volume': commits, but the action can't be built: volume_set: slot(s) n not filled
+WARN  night_mode           'night mode': close call: nite_light scores 0.900 on it too
+WARN  nite_light           'nite mode': close call: night_mode scores 0.900 on it too
+7 hooks, 10 phrases: 5 ok, 3 close calls, 2 errors
+exit 1
+ERROR open_app             'open {app:appname}': no apps are known (none installed or in apps), so {app:appname} can never fill
+ERROR open_app             'open the app store': commits, but the action can't be built: open_app: slot(s) app not filled
+1 hooks, 2 phrases: 0 ok, 0 close calls, 2 errors
+exit 1
+12 hooks, 34 phrases: 34 ok, 0 close calls, 0 errors
+exit 0
+4 hooks, 5 phrases: 5 ok, 0 close calls, 0 errors
+exit 0

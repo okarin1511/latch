@@ -2,6 +2,7 @@
 
   latch match "<text>" [--final] [--json] [-k N]   rank hooks for a (partial) transcript; "-" reads lines from stdin
   latch run "<text>" [--dry-run]                    execute the top hook if it scores >= 0.8
+  latch check [-v]                                  check every hook phrase runs its own hook
   latch listen [--dry-run] [--serve ADDR]           follow a streaming transcript on stdin, run hooks on final
   latch serve [-addr 127.0.0.1:8060]                live decision view (display only, never executes)
   latch demo [--force]                              write a demo registry of harmless hooks
@@ -454,6 +455,61 @@ def cmd_run(a):
         print(f"latch: {top}")
         return 1
     return execute(hook, top, a.dry_run, confirm)
+
+
+# ---------------------------------------------------------------- check
+
+SAMPLE = {"int": "7", "rest": "xyzzy plugh"}  # slot values check speaks; the words match nothing
+
+
+def sample_utterance(phrase, app):
+    """A phrase as someone would say it, with each slot filled by a sample value."""
+    def fill(m):
+        typ = (m.group(1).partition(":")[2].strip() or "rest")
+        return f" {app if typ == 'appname' else SAMPLE[typ]} "
+    return " ".join(SLOT_RE.sub(fill, phrase).split())
+
+
+def check_phrase(eng, h, phrase, app):
+    """(status, utterance, note) for saying one phrase of hook h: ok, warn or error."""
+    if app is None and any(t == "appname" for _, t in parse_phrase(phrase)):
+        return "error", phrase, "no apps are known (none installed or in apps), so {app:appname} can never fill"
+    utt = sample_utterance(phrase, app)
+    front = front_identity(h["front"][0]) if h["_front"] else None
+    hook, top = choose(eng, utt, front)
+    if hook is None:
+        return "error", utt, top.replace("; nothing run", "")
+    if hook is not h:
+        return "error", utt, f"runs {hook['id']} instead ({top['score']:.3f})"
+    try:
+        render(h, top["slots"])
+    except LatchError as e:
+        return "error", utt, f"commits, but the action can't be built: {e}"
+    # A scoped hook beating an unscoped one in its own app is the point of scoping, not a close call.
+    by_id = {x["id"]: x for x in eng.hooks}
+    rivals = [x for x in eng.rank(utt, True, 3, front)["results"]
+              if x["hook"] != h["id"] and not (h["_front"] and not by_id[x["hook"]]["_front"])]
+    if rivals and rivals[0]["score"] >= matcher.COMMIT:
+        return "warn", utt, f"close call: {rivals[0]['hook']} scores {rivals[0]['score']:.3f} on it too"
+    return "ok", utt, ""
+
+
+def cmd_check(a):
+    """Says every phrase of every hook (slots filled with samples) and checks it runs that hook:
+    no other hook wins or ties, no slot the action needs is left out, and nothing else comes close."""
+    eng = engine_for(a.registry)
+    app = sorted(eng.apps)[0] if eng.apps else None
+    counts = {"ok": 0, "warn": 0, "error": 0}
+    for h in eng.hooks:
+        for p in h["phrases"]:
+            status, utt, note = check_phrase(eng, h, p, app)
+            counts[status] += 1
+            if status != "ok" or a.verbose:
+                print(f"{status.upper():<5} {h['id']:<20} {utt!r}" + (f": {note}" if note else ""))
+    n = sum(counts.values())
+    print(f"{len(eng.hooks)} hooks, {n} phrases: {counts['ok']} ok, {counts['warn']} close call"
+          f"{'' if counts['warn'] == 1 else 's'}, {counts['error']} error{'' if counts['error'] == 1 else 's'}")
+    return 1 if counts["error"] else 0
 
 
 # ---------------------------------------------------------------- listen
@@ -968,6 +1024,8 @@ def main(argv):
     p.add_argument("text")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--front", metavar="APP", help="frontmost app for scoped hooks (name and/or bundle id, comma-separated; default: ask macOS)")
+    p = sub.add_parser("check", help="say every hook phrase and check it runs that hook, and only that hook")
+    p.add_argument("-v", "--verbose", action="store_true", help="list the phrases that pass too")
     p = sub.add_parser("listen", help="follow a streaming transcript on stdin; run committed hooks on final")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--final-lines", action="store_true", help="every plain line is a finished utterance")
@@ -988,7 +1046,7 @@ def main(argv):
     p.add_argument("--repeat", type=int, default=5)
     a = ap.parse_args(argv)
     a.registry = a.registry or default_registry_path()
-    cmds = {"match": cmd_match, "run": cmd_run, "listen": cmd_listen, "serve": cmd_serve, "demo": cmd_demo,
+    cmds = {"match": cmd_match, "run": cmd_run, "check": cmd_check, "listen": cmd_listen, "serve": cmd_serve, "demo": cmd_demo,
             "sync": cmd_sync, "bench": cmd_bench}
     try:
         return cmds[a.cmd](a)

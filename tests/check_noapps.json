@@ -1,0 +1,7 @@
+{
+  "scan_apps": false,
+  "hooks": [
+    {"id": "open_app", "kind": "open_app", "action": "{app}", "destructive": false,
+     "phrases": ["open {app:appname}", "open the app store"]}
+  ]
+}

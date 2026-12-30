@@ -5,6 +5,7 @@
 #   2. latch match --json        (flint runs latch.py hybrid; matcher.rank is jit-compiled)
 #   3. latch run --dry-run       (rendering + escaping of actions)
 #   4. destructive confirm       (a harmless probe hook: declined must not run, accepted must)
+#      latch check             (every hook phrase runs its own hook; seeded registry problems)
 #   5. latch listen            (streaming transcript in, decisions out; dry run + refused destructive)
 #   6. latch serve             (API answers, page, Host guard, 127.0.0.1 only; streamed transcripts)
 #      Skyfall adapter         (same decisions under both; the Swift side decodes them)
@@ -112,6 +113,16 @@ check listen_whisper "$out/w.flint" "$out/w.py"
 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.flint" 2>&1
 LATCH_CPYTHON=1 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.py" 2>&1
 check sync_dry "$out/s.flint" "$out/s.py"
+
+# check: every hook phrase, said with sample slot values, must run that hook and no other. Seeded
+# problems (a tie, an action slot one phrase can't fill, an app slot with no apps, a near miss), and
+# the other test registries, which must come out clean (a scoped hook beating "*" is not a near miss).
+: > "$out/ck.flint"; : > "$out/ck.py"
+for reg in tests/check.json tests/check_noapps.json $R tests/front.json; do
+  bin/latch --registry $reg check >> "$out/ck.flint" 2>&1; echo "exit $?" >> "$out/ck.flint"
+  LATCH_CPYTHON=1 bin/latch --registry $reg check >> "$out/ck.py" 2>&1; echo "exit $?" >> "$out/ck.py"
+done
+check check "$out/ck.flint" "$out/ck.py"
 
 # serve: the JSON API, the page, the Host-header guard, and the refusal to bind anything but 127.0.0.1
 "$PY" tests/serve_check.py 18460 $R > "$out/v.flint" 2>&1

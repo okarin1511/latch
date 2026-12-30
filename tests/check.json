@@ -1,0 +1,20 @@
+{
+  "scan_apps": false,
+  "apps": {"Safari": "Safari", "Calculator": "Calculator"},
+  "hooks": [
+    {"id": "open_app", "kind": "open_app", "action": "{app}", "destructive": false,
+     "phrases": ["open {app:appname}"]},
+    {"id": "shortcut.open_safari", "kind": "shortcut", "action": "Open Safari", "destructive": true,
+     "phrases": ["open safari", "run open safari"]},
+    {"id": "volume_set", "kind": "osascript", "action": "set volume output volume {n}", "destructive": false,
+     "phrases": ["set volume to {n:int}", "max volume"]},
+    {"id": "night_mode", "kind": "shell", "action": "echo night", "destructive": false,
+     "phrases": ["night mode"]},
+    {"id": "nite_light", "kind": "shell", "action": "echo nite", "destructive": false,
+     "phrases": ["nite mode"]},
+    {"id": "browser_tab", "kind": "shell", "action": "echo tab", "destructive": false,
+     "front": ["Safari"], "phrases": ["new tab"]},
+    {"id": "any_tab", "kind": "shell", "action": "echo any tab", "destructive": false,
+     "phrases": ["new tab", "new window"]}
+  ]
+}
