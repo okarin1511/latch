@@ -13,6 +13,15 @@ cd "$(dirname "$0")/.." || exit 2
 FLINT="${FLINT:-$(command -v flint)}"
 [ -n "$FLINT" ] || { echo "set FLINT to the flint binary"; exit 2; }
 export FLINT
+# The direct `flint run` calls below need a Python with Python.h to build natively; pick one the way
+# bin/latch does (macOS's own python3 has no headers).
+if [ -z "$FLINT_PYTHON" ]; then
+  for py in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+    if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import os, sys, sysconfig; sys.exit(not os.path.exists(os.path.join(sysconfig.get_paths()["include"], "Python.h")))' 2>/dev/null; then
+      FLINT_PYTHON="$(command -v "$py")"; export FLINT_PYTHON; break
+    fi
+  done
+fi
 PY="${PYTHON:-python3}"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
