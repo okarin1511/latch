@@ -1,21 +1,53 @@
-# latch
+<h1 align="center">latch</h1>
 
-latch is a deterministic command layer between a voice agent and macOS. You register hooks, which
-are named actions like "open an app", "set the volume to n" or "new note about ...", and latch
-matches transcript text onto them while it's still being spoken. When a hook scores 0.8 or more it
-latches, and nothing has to ask a model what "open saf" meant. The matching takes tens of
-microseconds and gives the same answer every time, and you can watch it decide.
+<h3 align="center">Say a command, and a hook you wrote runs. No model in the loop.</h3>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/platform-macOS-lightgrey" alt="macOS">
+  <img src="https://img.shields.io/badge/python-3.9%2B-blue" alt="Python 3.9+">
+  <a href="https://github.com/okarin1511/flintlang"><img src="https://img.shields.io/badge/written%20in-Flint-orange" alt="Written in Flint"></a>
+  <img src="https://img.shields.io/badge/dependencies-none-brightgreen" alt="No dependencies">
+</p>
+
+<p align="center">
+  <a href="#quickstart"><b>Quickstart</b></a> &nbsp;|&nbsp;
+  <a href="#hooks"><b>Hooks</b></a> &nbsp;|&nbsp;
+  <a href="#feeding-it-real-speech"><b>Real speech</b></a> &nbsp;|&nbsp;
+  <a href="#written-in-flint"><b>Flint</b></a> &nbsp;|&nbsp;
+  <a href="integrations/skyfall/"><b>Skyfall</b></a> &nbsp;|&nbsp;
+  <a href="#limits"><b>Limits</b></a>
+</p>
+
+latch is a deterministic command layer between a voice agent and macOS. You register **hooks**:
+named actions like "open an app", "set the volume to n" or "new note about ...". latch matches
+transcript text onto them **while it's still being spoken**, and when one scores 0.8 or more it
+latches. Nothing has to ask a model what "open saf" meant. A decision takes tens of microseconds,
+gives the same answer every time, and you can watch it being made.
 
 It's written in [Flint](https://github.com/okarin1511/flintlang), my Python-syntax language that
-compiles to C++. latch is partly a stress test of Flint, so this README reports how Flint held up.
+compiles to C++. latch is partly a stress test of Flint, so this README also reports how Flint held up.
 
 ![latch serve: the live decision view, committing open_app with app=Safari on "please open saf"](docs/serve.png)
 
-## What it looks like
+## What it does
 
-`latch listen` reads a streaming transcript on stdin and shows the decision after every partial
-hypothesis. It only executes when an utterance is final and its top hook commits. This is the demo
-registry with `--dry-run`, given two utterances as they grow:
+- **Hooks are plain JSON.** Shortcuts, shell, AppleScript, open-app and URL actions, with typed slots
+  (`{n:int}`, `{app:appname}`, `{text:rest}`) that fill from what you say.
+- **Matching is deterministic.** Token matching with prefix credit for the word still being spoken,
+  one-edit typos, a small phonetic key and slot filling. Same text in, same ranking out.
+- **It runs only what it's sure of.** Only the top hook, only at 0.8 or above, only when every slot is
+  filled and nothing ties. Destructive hooks always ask y/N. Slot values are escaped for the action's
+  kind, so spoken text can't break out into the shell.
+- **You can see it decide.** `latch listen` in the terminal and `latch serve` in the browser show the
+  candidates reordering, slots filling and the moment a hook commits.
+- **It works with any agent.** Anything that prints transcript text can pipe it into `latch listen` or
+  call `latch match --json`. [`integrations/skyfall/`](integrations/skyfall/) has it running as
+  Skyfall's external rules tier.
+
+## Demo
+
+Two utterances, given to `latch listen` as they grow (the demo registry, with `--dry-run`):
 
 ```
 $ printf '%s\n' se set 'set vol' 'set volume' 'set volume to' 'set volume to thir' 'set volume to thirty' '' \
@@ -42,51 +74,26 @@ final 'new note about the demo on friday' new_note 1.000 COMMIT text=the demo on
 ```
 
 "se" could still be System Settings. By "set vol" it's the volume hook. It dips at "thir", because
-half a number word isn't a number yet, and on "thirty" the slot fills and it commits. The note
-never commits while it's being spoken: "ab" counts as the start of "about", not as the note's
-text, and free text can keep growing until the utterance is final. `latch match` gives the same
-ranking as a table, with the reason for each score:
+half a number word isn't a number yet, and on "thirty" the slot fills and it commits. The note never
+commits while it's being spoken: "ab" counts as the start of "about", not as the note's text, and
+free text can keep growing until the utterance is final.
+
+`latch match` gives the same ranking as a table, with the reason for each score:
 
 ```
 $ bin/latch match "please open saf"
-'please open saf' (partial)  [85 us, matcher native]
+'please open saf' (partial)  [70 us, matcher native]
    score          hook             slots                    why
    0.825  COMMIT  open_app         app=Safari               please:filler open:exact saf>{app}:prefix
    0.400          downloads        -                        please:filler open:exact saf:extra [downloads]:missing
    0.260          quit_app         app=Safari               please:filler open:extra [quit]:missing saf>{app}:prefix
 ```
 
-## Why
-
-I've been looking at [Skyfall](https://github.com/PycKamil/skyfall), a local-first macOS
-computer-use agent in Swift 6 that plans with an on-device Gemma 4 E2B model (2,284 stars when I
-checked on 24 Dec 2026). Its README says it plainly: "Rules answer what they can before the model
-is asked." Every request goes through a decision cascade. First comes an instant layer with no
-model (a phrase grammar, per-app keystrokes from `keymap.json`, an app index for `open ...`). Then
-comes one short router call to the model, then the route's own turn.
-
-That instant layer is the part I care about. It's built into Skyfall: the grammar is Swift code,
-and the keymap ships inside the app bundle. You can't easily add your own deterministic actions
-to it. latch moves that tier outside the agent:
-
-- **OS-side hooks mapped to commands.** Hooks are plain JSON entries: Shortcuts, shell, AppleScript,
-  open-app and URL actions. Voice text latches onto them by a deterministic score, so a common
-  command never needs a model to interpret it, and it can't be misread the way a model can misread it.
-- **Decisions you can see.** `latch serve` and `latch listen` show the candidates reordering as the
-  words arrive, the slots filling in, and the moment one hook crosses 0.8 and commits.
-
-It doesn't care which agent you use. Anything that produces transcript text can pipe it into
-`latch listen` or call `latch match --json`. The integration I care most about is latch as
-Skyfall's external rules tier: Skyfall asks latch first and only goes to its own cascade when
-nothing commits. [`integrations/skyfall/`](integrations/skyfall/) is a working prototype of that.
-It has the latch side, the Swift client Skyfall would call before `cascadeRules`, and the JSON
-contract, shaped like Skyfall's own decisions. I haven't patched Skyfall itself.
-
 ## Quickstart
 
 ```sh
+uv tool install flintlang               # Flint, for the native matcher (optional: without it latch runs on python3)
 git clone https://github.com/okarin1511/latch && cd latch
-export FLINT=/path/to/flintlang/packages/flint/bin/flint   # or have `flint` on PATH; without it latch runs on plain python3
 bin/latch demo                          # writes ~/.latch/commands.json with 11 harmless hooks
 bin/latch match "open saf"              # ranked candidates, slots, and why
 bin/latch run --dry-run "set volume to thirty"
@@ -94,90 +101,24 @@ bin/latch serve                         # http://127.0.0.1:8060/ - type and watc
 bin/latch listen --dry-run --final-lines   # type or dictate lines; Return ends an utterance
 ```
 
-There are no dependencies beyond Python 3.9+ and, for the native matcher, Flint.
-
-## Commands
+There are no dependencies beyond Python 3.9+ and, for the native matcher, Flint (`flint` on PATH, or
+`$FLINT` pointing at it). The demo hooks open and quit apps (quitting asks y/N first), change the volume, search the web,
+make a note, open Downloads and say the time. Nothing deletes or sends.
 
 | command | what it does |
 | --- | --- |
 | `latch match "<text>" [--final] [--json] [-k N]` | Ranks every hook. Without `--final` the last word may still be in progress and gets prefix credit. `-` reads one transcript per line from stdin. |
 | `latch run "<text>" [--dry-run]` | Runs the top hook only if it commits (as a finished utterance). If two hooks tie at the top, it refuses. A destructive hook always asks y/N on stdin. |
-| `latch listen [--dry-run] [--final-lines] [--serve ADDR] [--front APP]` | Follows a streaming transcript on stdin and shows the live decision. It only runs a hook when an utterance is final and its top hook commits. Destructive hooks confirm on the terminal, not stdin, and are refused when there's no terminal. `--serve 127.0.0.1:8060` also streams every update to that `latch serve`. |
-| `latch serve [-addr 127.0.0.1:8060]` | The live view in the screenshot. You can type into it, or stream a transcript in with `latch listen --serve`. It binds 127.0.0.1 only (any other address is an error), checks the Host header, and never executes anything. |
-| `latch demo [--force]` | Writes the demo registry. It won't overwrite an existing one unless you pass `--force`. |
-| `latch sync [--dry-run] [--names-from FILE]` | Reads `shortcuts list` and adds each Shortcut as a hook, with phrases taken from its name ("ExpenseUpdate" becomes "expense update"). |
-| `latch bench` | The matcher benchmark (see below). |
-
-## Feeding it real speech
-
-`latch listen` takes three input forms on stdin, and you can mix them:
-
-- **Plain lines.** Each line is the current partial hypothesis of the utterance. A blank line, or the
-  end of the stream, makes the last one final. With `--final-lines`, every line is a finished
-  utterance instead.
-- **Rewritten lines.** A `\r` means the recognizer is about to rewrite the line, so the text before
-  it is a partial. Terminal escape codes are stripped. A line that has been flushed but not
-  finished shows up straight away. This is how terminal recognizers print.
-- **JSON lines.** `{"text": "open saf", "final": false}`. `is_final` works too.
-
-There's no microphone code in latch. Some ways to get speech into it:
-
-**macOS dictation.** Run `bin/latch listen --dry-run --final-lines` in Terminal, start dictation
-(press the dictation key, or Fn twice), speak, and press Return. Each line you dictate is one
-utterance. The terminal only hands over whole lines, so you won't see partials this way.
-
-**whisper.cpp.** Its `whisper-stream` example transcribes the microphone continuously. I read its
-source (`examples/stream/stream.cpp`) for the exact output. It writes the transcript to stdout and
-its logs to stderr, and it calls `fflush(stdout)` after every piece of text, so it streams fine
-through a pipe. It has two modes, and latch handles both without flags:
-
-- `--step N` (sliding window, the default). Every step clears the line (`ESC[2K`, `\r`, 100 spaces,
-  `ESC[2K`, `\r`) and prints the whole window's text again, with no newline. Every
-  `length/step - 1` steps it prints a newline and starts a new window. Each rewrite is a partial, and
-  the newline makes the line final: once latch sees a `\r` rewrite, a newline ends the utterance.
-- `--step 0` (VAD). Nothing comes out until you stop speaking. Then it prints a
-  `### Transcription N START | t0 = ... ms | t1 = ... ms` block with one timestamped line per
-  segment, and `### Transcription N END`. Each block is one final utterance.
-
-latch drops whisper's `[Start speaking]` line, `[BLANK_AUDIO]` and other bracketed annotations,
-the timestamps, and lines that are only a parenthetical like `(keyboard clicking)`.
-
-```sh
-# in a whisper.cpp checkout: cmake -B build -DWHISPER_SDL2=ON && cmake --build build -j
-./build/bin/whisper-stream -m models/ggml-base.en.bin --step 500 --length 5000 2>/dev/null \
-  | /path/to/latch/bin/latch listen --dry-run
-```
-
-`tests/fixtures/whisper_sliding.txt` and `whisper_vad.txt` are both formats, byte for byte as
-stream.cpp prints them (generated from its printf calls by `tests/fixtures/make_whisper.py`, with
-made-up speech). I haven't run it against a live microphone yet. Leave `--dry-run` on until you
-trust your registry. Anything else that prints partial transcripts can be wrapped the same way. A
-recognizer with a JSON API can print one `{"text": ..., "final": ...}` object per update.
-
-**Watching it in the live view.** Start `bin/latch serve`, open http://127.0.0.1:8060/, and add
-`--serve 127.0.0.1:8060` to `listen`:
-
-```sh
-./build/bin/whisper-stream -m models/ggml-base.en.bin --step 500 --length 5000 2>/dev/null \
-  | /path/to/latch/bin/latch listen --dry-run --serve 127.0.0.1:8060
-```
-
-listen posts every partial and final to serve's `POST /api/transcript` as
-`{"text", "final", "front"}`. serve ranks each one and pushes it to the page over server-sent
-events (`GET /api/events`), so the view follows the speech word by word. Here it is mid-sentence,
-replaying `tests/fixtures/whisper_sliding.txt`:
-
-![latch serve following a whisper-stream transcript: holding new_note at 0.850 while the text is still growing](docs/stream.png)
-
-serve still only displays. The transcript endpoint only accepts `application/json`, so a web page
-can't post to it without a CORS preflight, which serve never answers, and it refuses a cross-site
-`Origin`. Running the hooks stays with `listen`, on final utterances only.
+| `latch listen [--dry-run] [--final-lines] [--serve ADDR] [--front APP]` | Follows a streaming transcript on stdin and shows the live decision. Runs a hook only when an utterance is final and its top hook commits. Destructive hooks confirm on the terminal, not stdin, and are refused when there's no terminal. |
+| `latch serve [-addr 127.0.0.1:8060]` | The live view above. Type into it, or stream a transcript in with `latch listen --serve`. Binds 127.0.0.1 only, checks the Host header, never executes anything. |
+| `latch demo [--force]` | Writes the demo registry. Won't overwrite an existing one without `--force`. |
+| `latch sync [--dry-run] [--names-from FILE]` | Adds each of your macOS Shortcuts as a hook, with phrases from its name ("ExpenseUpdate" becomes "expense update"). |
+| `latch bench` | The matcher benchmark (see [Written in Flint](#written-in-flint)). |
 
 ## Hooks
 
-The registry lives at `~/.latch/commands.json`. If HOME isn't writable it falls back to
-`./commands.json`. `$LATCH_REGISTRY` or `--registry PATH` overrides both. I went with HOME because
-the registry belongs to you, not to the checkout. `latch serve` reloads it when the file changes.
+The registry lives at `~/.latch/commands.json` (or `./commands.json` when HOME isn't writable;
+`$LATCH_REGISTRY` or `--registry PATH` overrides both). `latch serve` reloads it when it changes.
 
 ```json
 {
@@ -194,73 +135,133 @@ the registry belongs to you, not to the checkout. `latch serve` reloads it when 
 }
 ```
 
-- `kind` is one of `shortcut` (`shortcuts run <action>`), `shell` (`/bin/sh -c`), `osascript`,
-  `open_app` (`open -a`) or `url` (`open <url>`).
-- Slots in phrases: `{n:int}` takes digits or number words ("thirty five"). `{app:appname}` takes
-  an installed app from /Applications, /System/Applications or ~/Applications, plus the `apps`
-  aliases. `{text:rest}` takes the rest of the utterance and must come last.
-- `{name}` in `action` is replaced with the slot value, escaped for the kind: shell-quoted for
-  `shell`, AppleScript-string-escaped for `osascript`, percent-encoded for `url`. Spoken text can't
-  break out into the shell.
-- `destructive: true` means latch asks y/N before running it, every time.
-- `"front": ["Safari", "com.google.Chrome"]` scopes a hook to those frontmost apps (names or
-  bundle ids; a name also matches its bundle id), like a per-app entry in Skyfall's `keymap.json`.
-  Without `front` a hook applies everywhere, and when both kinds tie, the scoped one wins. latch
-  asks macOS which app is in front (`lsappinfo`, no permissions needed, only when some hook is
-  scoped); `--front APP` on `match`, `run` and `listen` overrides it.
-- `"scan_apps": false` turns off the app scan, which keeps tests deterministic.
-- `latch sync` marks every hook it imports `destructive: true`, because a Shortcut can do
-  anything. Flip that per hook once you know what it does.
+| field | meaning |
+| --- | --- |
+| `kind` | `shortcut` (`shortcuts run <action>`), `shell` (`/bin/sh -c`), `osascript`, `open_app` (`open -a`) or `url` (`open <url>`). |
+| `phrases` | What you say. `{n:int}` takes digits or number words ("thirty five"). `{app:appname}` takes an installed app from /Applications, /System/Applications or ~/Applications, plus the `apps` aliases. `{text:rest}` takes the rest of the utterance and must come last. |
+| `action` | `{name}` is replaced with the slot value, escaped for the kind: shell-quoted for `shell`, AppleScript-escaped for `osascript`, percent-encoded for `url`. |
+| `destructive` | `true` means latch asks y/N before running it, every time. |
+| `front` | Optional. `["Safari", "com.google.Chrome"]` scopes the hook to those frontmost apps (names or bundle ids), like a per-app entry in Skyfall's `keymap.json`. When a scoped and an unscoped hook tie, the scoped one wins. latch asks macOS which app is in front (`lsappinfo`, no permissions needed) only when some hook is scoped; `--front APP` overrides it. |
 
-## How matching works
+`"scan_apps": false` at the top level turns off the app scan, which keeps tests deterministic.
+`latch sync` marks every hook it imports `destructive: true`, because a Shortcut can do anything;
+flip that per hook once you know what it does.
+
+<details>
+<summary><b>How matching works</b></summary>
 
 `matcher.py`. For every phrase of every hook:
 
 1. Tokenize to lowercase ASCII words. The CLI first folds accents ("crème" becomes "creme"), and
    free-text slots keep your original spelling.
-2. Compare every vocabulary word against every utterance token once per utterance: exact,
-   prefix (only for the word still being spoken), edit distance 1 for words of 4+ letters
-   (substitution, insert, delete or neighbour swap), or a small home-made phonetic key
-   ("foto" ~ "photo", "nite" ~ "night").
-3. A DP aligns phrase tokens to utterance tokens in order. Matches earn credit. Filler words
-   ("please", "can you", "the") can be skipped for free. Any other skipped word costs 0.5 in the
-   denominator. A phrase word with no match earns nothing.
-   score = credit / (phrase weight + 0.5 × extra words), always in [0, 1].
-4. Commit at 0.8, suggest at 0.5. A result that leaves a slot unfilled never commits, since its
-   action would have a hole. Neither does a free-text slot before the utterance is final (shown
-   as `{text}:rest(2)...`), and while it's growing, free text can't start right after a phrase
-   word that hasn't been said, and a lone half-spoken word only gets the least prefix credit. So
-   "search for fl" is search text "fl", not "for fl". The "why" column is the DP path.
+2. Compare every vocabulary word against every utterance token once per utterance: exact, prefix
+   (only for the word still being spoken), edit distance 1 for words of 4+ letters (substitution,
+   insert, delete or neighbour swap), or a small home-made phonetic key ("foto" ~ "photo", "nite" ~ "night").
+3. A DP aligns phrase tokens to utterance tokens in order. Matches earn credit. Filler words ("please",
+   "can you", "the") can be skipped for free. Any other skipped word costs 0.5 in the denominator. A
+   phrase word with no match earns nothing. score = credit / (phrase weight + 0.5 × extra words),
+   always in [0, 1].
+4. Commit at 0.8, suggest at 0.5. A result that leaves a slot unfilled never commits, since its action
+   would have a hole. Neither does a free-text slot before the utterance is final (shown as
+   `{text}:rest(2)...`). While it's growing, free text can't start right after a phrase word that
+   hasn't been said, and a lone half-spoken word only gets the least prefix credit, so "search for fl"
+   is search text "fl", not "for fl". The "why" column is the DP path.
 
 Phrases with no possible hit are skipped before the DP, which is most of them.
 
+</details>
+
+## Feeding it real speech
+
+latch has no microphone code. `latch listen` takes a transcript on stdin in three forms, mixed freely:
+
+- **Plain lines.** Each line is the current partial hypothesis. A blank line, or the end of the
+  stream, makes the last one final. With `--final-lines`, every line is a finished utterance.
+- **Rewritten lines.** A `\r` means the recognizer is about to rewrite the line, so the text before it
+  is a partial. Terminal escape codes are stripped. This is how terminal recognizers print.
+- **JSON lines.** `{"text": "open saf", "final": false}` (`is_final` works too).
+
+**macOS dictation.** Run `bin/latch listen --dry-run --final-lines`, start dictation (the dictation
+key, or Fn twice), speak, press Return. Each line is one utterance; the terminal only hands over whole
+lines, so you won't see partials this way.
+
+**whisper.cpp.** Its `whisper-stream` example transcribes the microphone continuously, and latch reads
+both of its output modes without flags:
+
+```sh
+# in a whisper.cpp checkout: cmake -B build -DWHISPER_SDL2=ON && cmake --build build -j
+./build/bin/whisper-stream -m models/ggml-base.en.bin --step 500 --length 5000 2>/dev/null \
+  | /path/to/latch/bin/latch listen --dry-run --serve 127.0.0.1:8060
+```
+
+With `--serve`, every partial and final also goes to a running `latch serve`, which pushes it to the
+page, so the live view follows the speech word by word:
+
+![latch serve following a whisper-stream transcript: holding new_note at 0.850 while the text is still growing](docs/stream.png)
+
+<details>
+<summary><b>The whisper-stream formats, and what serve accepts</b></summary>
+
+I read whisper.cpp's `examples/stream/stream.cpp` for the exact output. It writes the transcript to
+stdout and its logs to stderr, and calls `fflush(stdout)` after every piece of text, so it streams fine
+through a pipe.
+
+- `--step N` (sliding window, the default). Every step clears the line (`ESC[2K`, `\r`, 100 spaces,
+  `ESC[2K`, `\r`) and prints the whole window's text again, with no newline. Every `length/step - 1`
+  steps it prints a newline and starts a new window. Each rewrite is a partial, and the newline makes
+  the line final.
+- `--step 0` (VAD). Nothing comes out until you stop speaking. Then it prints a
+  `### Transcription N START | t0 = ... ms | t1 = ... ms` block with one timestamped line per segment,
+  and `### Transcription N END`. Each block is one final utterance.
+
+latch drops whisper's `[Start speaking]` line, `[BLANK_AUDIO]` and other bracketed annotations, the
+timestamps, and lines that are only a parenthetical like `(keyboard clicking)`.
+`tests/fixtures/whisper_sliding.txt` and `whisper_vad.txt` are both formats, byte for byte as
+stream.cpp prints them, generated from its printf calls by `tests/fixtures/make_whisper.py` with
+made-up speech.
+
+`listen --serve` posts each update to serve's `POST /api/transcript` as `{"text", "final", "front"}`;
+serve ranks it and pushes it to the page over server-sent events (`GET /api/events`). The endpoint only
+accepts `application/json`, so a web page can't post to it without a CORS preflight, which serve never
+answers, and it refuses a cross-site `Origin`. serve still only displays. Running hooks stays with
+`listen`, on final utterances only.
+
+</details>
+
+## Skyfall
+
+I built latch with [Skyfall](https://github.com/PycKamil/skyfall) in mind: a local-first macOS
+computer-use agent in Swift 6 that plans with an on-device Gemma model. Its README puts it plainly:
+"Rules answer what they can before the model is asked." Every request goes through a cascade, and the
+first tier is an instant layer with no model: a phrase grammar, per-app keystrokes from `keymap.json`,
+an app index for `open ...`.
+
+That tier is built into Skyfall (the grammar is Swift code, the keymap ships in the app bundle), so you
+can't add your own deterministic actions to it. latch is that tier, outside the agent.
+[`integrations/skyfall/`](integrations/skyfall/) is a working prototype: the latch side, the Swift
+client Skyfall would call before its own rules, and a JSON contract shaped like Skyfall's decisions. I
+haven't patched Skyfall itself.
+
 ## Written in Flint
 
-- `matcher.py` is entirely in Flint's typed subset: top-level functions over flat lists of
-  str/int/float, with no classes, exceptions or None. `flint run matcher.py` compiles the whole
-  file into one native binary. The test-case and benchmark drivers live in the same file because
-  Flint's whole-program mode still can't import a local module.
-- `latch.py` (JSON, subprocess, http.server) runs in Flint's hybrid mode, which is CPython. It
+- **`matcher.py` is entirely Flint's typed subset**: top-level functions over flat lists of
+  str/int/float, with no classes, exceptions or None. `flint run matcher.py` compiles the whole file
+  into one native binary.
+- **`latch.py`** (JSON, subprocess, http.server) runs in Flint's hybrid mode, which is CPython, and
   compiles `matcher.rank` natively through `flintlang.jit`. The registry goes in as 15 flat typed
   lists, and a batch of utterances is scored in one native call.
-- `bin/latch` runs `flint run latch.py`. If `$FLINT` isn't set or `flint` isn't on PATH, or
-  `LATCH_CPYTHON=1` is set, it runs `python3 latch.py` with no Flint at all. Results are the same
-  either way; the tests check that.
+- **`bin/latch`** runs `flint run latch.py`, or `python3 latch.py` when there's no Flint or
+  `LATCH_CPYTHON=1` is set. The results are the same either way, and the tests check that.
 
-What ran natively, from `FLINT_REPORT=1`: `matcher.rank` and everything it calls compile, for the
-one argument signature latch uses. In `latch.py`, Flint also tries every top-level function with a
-loop, and each falls back to Python for a real reason: `try/except` (`load_registry`,
-`shortcut_names`, and `app_table` through `installed_apps`), a global that native code can't share
-(`fold` reads a dict, `parse_phrase` a compiled regex), a function passed as a value (`render`,
-`matcher_runtime`), a `None` default (`fmt_table`), mixed types (`listen_line`) and a generator
-around `os.read` (`hypotheses`). That's the split I wanted: the hot loop is native and the glue is
-Python. The report used to call those globals "not defined"; Flint now names the real reason
-([flintlang#7](https://github.com/okarin1511/flintlang/issues/7), fixed the same day).
+From `FLINT_REPORT=1`: `matcher.rank` and everything it calls compile, for the one signature latch
+uses. Every other function in `latch.py` with a loop falls back to Python for a real reason (`try`,
+a global native code can't share, a function passed as a value, a `None` default, mixed types, a
+generator around `os.read`). That's the split I wanted: the hot loop is native, the glue is Python.
 
 ### Benchmark
 
-200 synthetic hooks (404 phrases) × 1000 noisy utterances (typos, fillers, cut-off words), on an
-Apple M4 Pro on 24 Dec 2026, flintlang at 1e6ef1a. Every runtime prints the same checksum line
+200 synthetic hooks (404 phrases) × 1000 noisy utterances (typos, fillers, cut-off words), on an Apple
+M4 Pro on 24 Dec 2026, flintlang at 1e6ef1a. Every runtime prints the same checksum line
 (`commits=943 hook_checksum=42233742 score_sum=957.466339`).
 
 | runtime | utterances/s | per utterance |
@@ -275,69 +276,74 @@ Apple M4 Pro on 24 Dec 2026, flintlang at 1e6ef1a. Every runtime prints the same
 | CPython 3.9.6 (macOS system python), batch | 1,537 | 650.5 µs mean |
 | CPython 3.9.6, per call | 1,492 | 596.9 µs median |
 
-So the native matcher is about 20× faster than the same CPython 3.13 it runs inside, 15× faster
-than CPython 3.15 and 32× faster than the system Python 3.9.
+The native matcher is about 20× faster than the CPython 3.13 it runs inside, 15× faster than
+CPython 3.15 and 32× faster than the system Python 3.9.
 
-The per-call row shows the catch. Each hybrid call converts the whole registry from Python to
-native lists, about 28 µs here even with nothing to score, which is more than half of a
-single-utterance call. Batching avoids it. `latch serve` and `latch listen` can't batch, because
-they score one keystroke or partial at a time, and Flint has no way yet to keep the registry
-native between calls ([flintlang#8](https://github.com/okarin1511/flintlang/issues/8)). I measured
-what it costs with the demo registry (11 hooks plus 101 installed apps, 1,129 list elements): a
-call takes 12 µs with empty text and 20 µs for "open saf", against 24 µs and 202 µs on CPython.
-It's microseconds per keystroke, so I've left it.
+**The catches.** Each hybrid call converts the whole registry from Python to native lists, about
+28 µs here even with nothing to score, which is more than half of a single-utterance call. `latch
+serve` and `latch listen` score one partial at a time, so they can't batch it away. With the demo
+registry a call takes 12 µs with empty text and 20 µs for "open saf", against 24 µs and 202 µs on
+CPython, so I've left it. Flint has since added `flintlang.freeze()` for exactly this
+([flintlang#8](https://github.com/okarin1511/flintlang/issues/8)); latch doesn't use it yet. Startup is
+the other cost: `latch match` takes about 0.08 s under Flint against 0.05 s on CPython 3.13, and the
+first run after Flint itself changes recompiles the matcher, which takes a few seconds.
 
-Startup is the other cost. `latch match` takes about 0.08 s under Flint against 0.05 s on plain
-CPython 3.13. It was 0.11 s until Flint stopped re-checking, on every start, the latch.py
-functions it already knew couldn't compile
-([flintlang#9](https://github.com/okarin1511/flintlang/issues/9), also fixed the same day). The
-first run after Flint itself changes still recompiles the matcher, which takes a few seconds.
-
-Run them yourself: `bin/latch bench`, `LATCH_CPYTHON=1 bin/latch bench` (set `PYTHON` to pick the
+Run them yourself: `bin/latch bench`, `LATCH_CPYTHON=1 bin/latch bench` (`PYTHON` picks the
 interpreter), and `flint run matcher.py bench 200 10000` vs `python3 matcher.py bench 200 10000`.
 
 ## Tests
 
-`tests/run.sh` (needs `$FLINT`). Each check runs under both `flint run` and `python3`. The two
-outputs must be identical, and they must match the golden files in `tests/expected/`.
+```sh
+tests/run.sh        # needs flint on PATH or $FLINT
+```
 
-- `tests/cases/*.case` go through the whole-program native build: ranking, prefix credit, fuzzy
-  and phonetic matches, slot filling (including several slots in one phrase), free text on partial
-  input ("new note ab" reads "ab" as the start of "about"), plus unicode, emoji, fullwidth letters,
-  20-digit numbers, tabs and empty input.
-- `latch match --json` runs on 45 utterances against `tests/registry.json`, both partial and final.
-- `latch run --dry-run` checks action rendering and escaping, including a shell-injection attempt,
-  and that a hook with an unfilled slot doesn't commit.
-- The destructive-confirm check uses a harmless `echo` probe hook. "n" or empty input must not
-  run it; "y" must.
-- `latch listen` gets plain partials, `\r`-rewritten lines, JSON lines, both whisper-stream formats
-  (from a file, and replayed live step by step), and a destructive hook with no terminal to
-  confirm on (it must not run).
-- `latch sync` turns a fixed list of Shortcut names into phrases.
-- `latch serve` answers the same JSON under both, serves the page, rejects a foreign Host header and
-  refuses to bind anything but 127.0.0.1. Both whisper fixtures stream through `listen --serve`, and
-  an `/api/events` listener must get every update listen showed, in order. The transcript endpoint
-  must refuse text/plain, a cross-site Origin and a bad body.
-- Hooks scoped to the frontmost app go through the native build (`tests/cases/front.case`) and the
-  CLI (`tests/front.json`), including the scoped-beats-unscoped tie rule and name/bundle id lookup.
-- The Skyfall adapter gives the same decisions under both, and the Swift client
-  (`integrations/skyfall/swift/LatchTier.swift`, compiled with `swiftc` when it's there) decodes
-  them into the same steps.
+Every check runs under both `flint run` and `python3`. The two outputs must be identical, and must
+match the golden files in `tests/expected/`.
+
+<details>
+<summary><b>What the 21 checks cover</b></summary>
+
+- `tests/cases/*.case` through the whole-program build: ranking, prefix credit, fuzzy and phonetic
+  matches, slot filling (including several slots in one phrase), free text on partial input, unicode,
+  emoji, fullwidth letters, 20-digit numbers, tabs and empty input.
+- `latch match --json` on 45 utterances against `tests/registry.json`, partial and final.
+- `latch run --dry-run`: action rendering and escaping, including a shell-injection attempt, and a hook
+  with an unfilled slot that must not commit.
+- Destructive confirm, with a harmless `echo` probe hook: "n" or empty input must not run it; "y" must.
+- `latch listen`: plain partials, `\r`-rewritten lines, JSON lines, both whisper-stream formats (from a
+  file, and replayed live step by step), and a destructive hook with no terminal to confirm on.
+- `latch sync`: a fixed list of Shortcut names into phrases.
+- `latch serve`: the same JSON under both, the page, a foreign Host header rejected, nothing but
+  127.0.0.1 bound. Both whisper fixtures stream through `listen --serve`, and an `/api/events` listener
+  must get every update, in order. The transcript endpoint must refuse text/plain, a cross-site Origin
+  and a bad body.
+- Hooks scoped to the frontmost app, through the native build and the CLI, including the
+  scoped-beats-unscoped tie rule and name/bundle id lookup.
+- The Skyfall adapter gives the same decisions under both, and the Swift client (compiled with `swiftc`
+  when it's there) decodes them into the same steps.
 - The benchmark checksum must match between native and CPython.
-- `matcher_native` checks that the CLI really ran the matcher natively, and `matcher_cpython` that
-  the python3 side really didn't. Without them the results would come out identical even if
-  one side had quietly run the other's way.
+- `matcher_native` checks the CLI really ran the matcher natively, and `matcher_cpython` that the
+  python3 side really didn't. Without them the results could come out identical even if one side had
+  quietly run the other's way.
+
+</details>
 
 ## Limits
 
-- No microphone or speech recognition of its own. Pipe transcripts in.
-- The Skyfall integration is a prototype next to Skyfall, not a patch to it
-  ([integrations/skyfall](integrations/skyfall/README.md#not-done)).
-- macOS only.
-- No hook-editing UI. The JSON file is the interface.
-- English only: the filler and number words are English. Text that isn't Latin script reaches the
-  matcher as separators, so a hook can't trigger on Japanese, for example.
-- Matching recomputes the whole ranking on each update. It's microseconds, so I didn't build
-  caching across keystrokes.
-- `{n:int}` takes up to 9 digits and has no negative numbers ("-5" reads as 5).
-- `shortcut` hooks don't pass slot values to the Shortcut as input.
+- **Not yet tried on a live microphone.** The whisper-stream formats come from its source and are
+  replayed from fixtures; nobody has spoken into it end to end yet.
+- **No speech recognition of its own.** Pipe transcripts in.
+- **macOS only.**
+- **English only.** The filler and number words are English, and text that isn't Latin script reaches
+  the matcher as separators, so a hook can't trigger on Japanese, for example.
+- **The Skyfall integration is a prototype next to Skyfall**, not a patch to it
+  ([what's not done](integrations/skyfall/README.md#not-done)).
+- **No hook-editing UI.** The JSON file is the interface.
+- **Slots are simple.** `{n:int}` takes up to 9 digits and no negative numbers ("-5" reads as 5), and
+  `shortcut` hooks don't pass slot values to the Shortcut as input.
+- **Matching recomputes the whole ranking on each update.** It's microseconds, so there's no caching
+  across keystrokes.
+
+## License
+
+[Apache 2.0](LICENSE). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
