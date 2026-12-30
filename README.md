@@ -25,8 +25,8 @@ transcript text onto them **while it's still being spoken**, and when one scores
 latches. Nothing has to ask a model what "open saf" meant. A decision takes tens of microseconds,
 gives the same answer every time, and you can watch it being made.
 
-It's written in [Flint](https://github.com/okarin1511/flintlang), my Python-syntax language that
-compiles to C++. latch is partly a stress test of Flint, so this README also reports how Flint held up.
+It's plain Python, run by [Flint](https://github.com/okarin1511/flintlang), my compiler that runs
+Python at native speed with the same answers. latch is partly a stress test of Flint, so this README also reports how Flint held up.
 
 ![latch serve: the live decision view, committing open_app with app=Safari on "please open saf"](docs/serve.png)
 
