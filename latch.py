@@ -658,8 +658,13 @@ class Forwarder:
 
 
 def cmd_listen(a):
+    return follow(a, sys.stdin.fileno(), Forwarder(a.serve) if a.serve else None)
+
+
+def follow(a, fd, forward):
+    """The listen loop: transcript stream on fd in, live decisions out, committed hooks run on final.
+    `latch listen` reads stdin; `latch mic` reads whisper-stream's stdout."""
     eng = engine_for(a.registry)
-    forward = Forwarder(a.serve) if a.serve else None
     eng.rank("", False)  # load (or compile) the native matcher before the first word
     live = sys.stdout.isatty()
     ask = tty_asker(not a.no_tty)
@@ -668,7 +673,7 @@ def cmd_listen(a):
         print(f"latch listen: {len(eng.hooks)} hooks, matcher {matcher_runtime()}"
               f"{', dry run' if a.dry_run else ''}. Ctrl-C to stop.", flush=True)
     try:
-        for text, final in utterances(hypotheses(sys.stdin.fileno()), a.final_lines):
+        for text, final in utterances(hypotheses(fd), a.final_lines):
             if not final and text == shown:
                 continue
             shown = None if final else text
@@ -982,22 +987,29 @@ def make_handler(srv, allowed_hosts):
     return Handler
 
 
-def cmd_serve(a):
-    host, _, port = a.addr.rpartition(":")
+def start_serve(registry, addr):
+    """Binds the live view on addr (127.0.0.1 only) and returns (httpd, srv); the caller serves it."""
+    host, _, port = addr.rpartition(":")
     if host == "localhost":
         host = "127.0.0.1"
     if host != "127.0.0.1":
-        raise LatchError(f"latch serve binds 127.0.0.1 only (got {a.addr!r})")
+        raise LatchError(f"latch serve binds 127.0.0.1 only (got {addr!r})")
     try:
         port = int(port)
     except ValueError:
-        raise LatchError(f"bad port in {a.addr!r}") from None
-    srv = Server(a.registry)
+        raise LatchError(f"bad port in {addr!r}") from None
+    srv = Server(registry)
     if srv.current() is None:
         raise LatchError(srv.error)
     srv.engine.rank("open", False)  # compile the matcher before the first keystroke
     httpd = ThreadingHTTPServer((host, port), make_handler(srv, {f"127.0.0.1:{port}", f"localhost:{port}"}))
     httpd.daemon_threads = True  # open /api/events streams don't keep the process alive
+    return httpd, srv
+
+
+def cmd_serve(a):
+    httpd, srv = start_serve(a.registry, a.addr)
+    port = httpd.server_address[1]
     print(f"latch serve: http://127.0.0.1:{port}/  ({len(srv.engine.hooks)} hooks from {a.registry}; "
           f"matcher {matcher_runtime()}; display only, nothing is executed)", flush=True)
     try:
