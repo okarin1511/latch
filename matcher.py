@@ -454,9 +454,11 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
                 vs[v * n + j] = code
                 if code > 0:
                     vhit[v] = 1
+        # These flag loops read the flag too, so Flint's hybrid loop outlining (which runs rank's loops
+        # on their own when rank itself falls back to Python) passes it in instead of losing it.
         any_num = 0
         for j in range(n):
-            if num_len[j] > 0:
+            if any_num == 0 and num_len[j] > 0:
                 any_num = 1
         # best app for each (start token, token count)
         appc = [0.0] * (n * APPK)
@@ -491,7 +493,7 @@ def rank(utts, finals, ph_hook, ph_start, ph_len, ph_w, pt_kind, pt_vid, pt_w, p
                             appw[idx] = how
         any_app = 0
         for idx in range(n * APPK):
-            if appc[idx] > 0.0:
+            if any_app == 0 and appc[idx] > 0.0:
                 any_app = 1
         size = (maxm + 1) * (n + 1)
         reach = [0] * size
