@@ -1,0 +1,28 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    # The suite doesn't touch macOS itself (dry runs, test registries without the app scan, a
+    # stand-in whisper-stream), so Linux runs it on every change. macOS is where latch is used; its
+    # hosted runners are often slow to start, so that job is informational.
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Flint from PyPI
+        run: python -m pip install flintlang
+      - name: tests/run.sh
+        run: FLINT="$(command -v flint)" bash tests/run.sh
