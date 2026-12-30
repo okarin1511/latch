@@ -928,18 +928,27 @@ def cmd_sync(a):
     except (OSError, json.JSONDecodeError) as e:
         raise LatchError(f"cannot read {a.registry}: {e}") from None
     have = {h.get("id") for h in reg.get("hooks", [])}
-    added = []
+    # Phrase -> hook that already answers to it. Two Shortcuts that sound the same ("ExpenseUpdate" and
+    # "Expense Update") would otherwise become two hooks with identical phrases, which tie forever.
+    said = {p: h.get("id") for h in reg.get("hooks", []) for p in h.get("phrases", [])}
+    added, skipped = [], []
     for name in names:
         words = shortcut_words(name)
         hid = "shortcut." + slug(name)
         if not words or hid in have:
             continue
+        if words in said or "run " + words in said:
+            skipped.append((name, words, said.get(words, said.get("run " + words))))
+            continue
         have.add(hid)
+        said[words] = said["run " + words] = hid
         # A shortcut can do anything, so synced hooks start destructive (always confirm); flip it per hook.
         added.append({"id": hid, "kind": "shortcut", "action": name, "destructive": True,
                       "phrases": [words, "run " + words]})
     for h in added:
         print(f"  {h['id']:<32} {' | '.join(h['phrases'])}")
+    for name, words, other in skipped:
+        print(f"  skipped {name!r}: says {words!r}, which {other} already answers to")
     if a.dry_run:
         print(f"dry run: {len(added)} of {len(names)} shortcuts would be added to {a.registry}")
         return 0

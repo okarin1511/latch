@@ -142,6 +142,28 @@ bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/
 LATCH_CPYTHON=1 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.py" 2>&1
 check sync_dry "$out/s.flint" "$out/s.py"
 
+# sync's write path, into a registry that doesn't exist yet: the file it writes, check on that file (no
+# ties: a Shortcut that sounds like one already added is skipped), a second sync adding nothing, a
+# names file that isn't there, and a registry whose hand-written hook already says "expense update".
+latch_py() { LATCH_CPYTHON=1 bin/latch "$@"; }
+sync_write() {  # output file, registry, latch command
+  "$3" --registry "$2" sync --names-from tests/shortcuts.txt >> "$1" 2>&1; echo "exit $?" >> "$1"
+  cat "$2" >> "$1"
+  "$PY" -c 'import collections, json, sys
+owners = collections.Counter(p for h in json.load(open(sys.argv[1]))["hooks"] for p in h["phrases"])
+print("phrases shared by two hooks:", sum(1 for n in owners.values() if n > 1))' "$2" >> "$1"
+  "$3" --registry "$2" check >> "$1" 2>&1; echo "exit $?" >> "$1"
+  "$3" --registry "$2" sync --names-from tests/shortcuts.txt >> "$1" 2>&1; echo "exit $?" >> "$1"
+  "$3" --registry "$2" sync --names-from "$out/no-such-names.txt" >> "$1" 2>&1; echo "exit $?" >> "$1"
+  echo '{"hooks": [{"id": "expenses", "kind": "open_app", "action": "Numbers", "phrases": ["expense update"]}]}' > "$2.seeded"
+  "$3" --registry "$2.seeded" sync --dry-run --names-from tests/shortcuts.txt >> "$1" 2>&1; echo "exit $?" >> "$1"
+}
+: > "$out/sw.flint"; : > "$out/sw.py"
+sync_write "$out/sw.flint" "$out/synced-flint.json" bin/latch
+sync_write "$out/sw.py" "$out/synced-py.json" latch_py
+sed -i.bak "s|$out/synced-[a-z]*.json|OUT/synced.json|g; s|$out|OUT|g" "$out/sw.flint" "$out/sw.py"
+check sync_write "$out/sw.flint" "$out/sw.py"
+
 # check: every hook phrase, said with sample slot values, must run that hook and no other. Seeded
 # problems (a tie, an action slot one phrase can't fill, an app slot with no apps, a near miss), and
 # the other test registries, which must come out clean (a scoped hook beating "*" is not a near miss).
