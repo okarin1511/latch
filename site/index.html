@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>latch: voice commands, no model in the loop</title>
+<meta name="description" content="latch matches a voice transcript onto hooks you wrote while it's still being spoken, and runs one only when it's sure. Deterministic, microseconds per decision, macOS, written in Flint.">
+<meta property="og:title" content="latch: voice commands, no model in the loop">
+<meta property="og:description" content="Say a command, and a hook you wrote runs. Deterministic matching while you speak, a live view of every decision, and one command for live voice with whisper.cpp.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #eef0ee;
+  --surface: #fbfbf9;
+  --ink: #1b2026;
+  --ink-2: #4a535c;
+  --muted: #6b747c;
+  --rule: #d4d9d9;
+  --rule-strong: #b9c0c2;
+  --spark: #1f9d5c;
+  --maybe: #a77d12;
+  --link: #1f5fbf;
+  --code-bg: #e4e7e5;
+  --sans: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --wide: 1120px;
+  --gutter: clamp(16px, 4vw, 40px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #101316; --surface: #171b1f; --ink: #e8eaeb; --ink-2: #b0b8bf; --muted: #8a949c;
+    --rule: #262d34; --rule-strong: #38414a; --spark: #3ccf7f; --maybe: #d9b44a; --link: #8db8f7; --code-bg: #1d2227;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101316; --surface: #171b1f; --ink: #e8eaeb; --ink-2: #b0b8bf; --muted: #8a949c;
+  --rule: #262d34; --rule-strong: #38414a; --spark: #3ccf7f; --maybe: #d9b44a; --link: #8db8f7; --code-bg: #1d2227;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.6 var(--sans); }
+a { color: var(--link); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 3px; }
+code, pre { font-family: var(--mono); font-size: 0.86em; font-variant-ligatures: none; }
+:not(pre) > code { background: var(--code-bg); padding: 0.08em 0.36em; border-radius: 4px; }
+.wrap { max-width: var(--wide); margin: 0 auto; padding: 0 var(--gutter); }
+.prose { max-width: 66ch; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 16px; top: 12px; background: var(--surface); padding: 6px 10px; z-index: 9; }
+
+header.top { padding: 22px 0; }
+header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 800; font-size: 22px; letter-spacing: -0.03em; }
+.brand svg { width: 30px; height: 30px; }
+nav.links { display: flex; gap: 22px; font-size: 15px; }
+nav.links a { color: var(--ink-2); text-decoration: none; }
+nav.links a:hover { color: var(--ink); text-decoration: underline; }
+
+.hero { padding-top: clamp(40px, 9vw, 104px); padding-bottom: 40px; }
+.hero h1 { margin: 0; font-weight: 800; font-size: clamp(2.5rem, 7.2vw, 5.6rem); line-height: 0.98; letter-spacing: -0.045em; max-width: 14ch; text-wrap: balance; }
+.hero h1 .second { display: block; color: var(--muted); }
+.hero .lede { margin: 28px 0 0; font-size: clamp(1.06rem, 1.8vw, 1.25rem); color: var(--ink-2); max-width: 60ch; }
+.hero .lede strong { color: var(--ink); font-weight: 700; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; font-weight: 700; font-size: 16px; text-decoration: none; border: 1px solid var(--rule-strong); color: var(--ink); }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn:hover { border-color: var(--ink); }
+
+.demo { margin: clamp(32px, 5vw, 56px) 0 0; }
+.demo img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 1px 0 var(--rule), 0 18px 40px -24px rgba(0, 0, 0, 0.45); }
+.demo p { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+
+section.block { padding-top: clamp(56px, 8vw, 104px); }
+section.block h2 { margin: 0 0 14px; font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.1; letter-spacing: -0.03em; font-weight: 800; max-width: 24ch; }
+section.block .intro { margin: 0 0 32px; color: var(--ink-2); font-size: 1.06rem; }
+
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--rule-strong); }
+.mode { padding: 28px 28px 32px 0; border-bottom: 1px solid var(--rule); }
+.mode + .mode { padding-left: 28px; border-left: 1px solid var(--rule); }
+.mode h3 { margin: 0 0 8px; font-size: 1.2rem; letter-spacing: -0.015em; }
+.mode p { margin: 0 0 16px; color: var(--ink-2); }
+.mode pre { margin: 0; }
+pre { background: var(--code-bg); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 13px; line-height: 1.6; color: var(--ink); }
+pre .c, pre .p { color: var(--muted); }
+pre .p { user-select: none; }
+pre .ok { color: var(--spark); font-weight: 600; }
+pre .mb { color: var(--maybe); }
+
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.stat { background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; padding: 22px 22px 20px; }
+.stat b { display: block; font: 600 clamp(28px, 3.6vw, 40px)/1 var(--mono); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.stat span { display: block; margin-top: 10px; color: var(--ink-2); font-size: 15px; }
+.note { margin: 18px 0 0; font-size: 14px; color: var(--muted); max-width: 84ch; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 30px 1fr; gap: 4px 10px; margin-bottom: 18px; }
+.steps li::before { content: counter(s); grid-row: span 2; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--rule-strong); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--ink-2); margin-top: 2px; }
+.steps li p { margin: 0; }
+.steps li pre { margin: 6px 0 0; }
+.limits { margin: 0; padding: 0; list-style: none; }
+.limits li { padding: 14px 0; border-top: 1px solid var(--rule); }
+.limits li:first-child { border-top: 1px solid var(--rule-strong); }
+.limits b { display: block; margin-bottom: 2px; }
+.limits span { color: var(--ink-2); }
+
+footer { margin-top: clamp(72px, 10vw, 128px); border-top: 1px solid var(--rule-strong); padding: 32px 0 48px; color: var(--muted); font-size: 15px; }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 32px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+footer a { color: var(--ink-2); }
+@media (max-width: 860px) {
+  .modes, .two, .stats { grid-template-columns: minmax(0, 1fr); }
+  .mode, .mode + .mode { padding: 24px 0 28px; border-left: 0; }
+  .two { gap: 8px; }
+}
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  nav.links { gap: 16px; font-size: 14px; }
+  nav.links .opt { display: none; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="latch home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1.5" y="12" width="3" height="8" rx="1.5" fill="var(--muted)"/>
+        <rect x="6.5" y="7" width="3" height="18" rx="1.5" fill="var(--muted)"/>
+        <rect x="11.5" y="10" width="3" height="12" rx="1.5" fill="var(--muted)"/>
+        <path d="M23 6 a3 3 0 0 0 -3 3 V12.5 H25.5 V19.5 H20 V23 a3 3 0 0 0 3 3 H27 a3 3 0 0 0 3 -3 V9 a3 3 0 0 0 -3 -3 Z" fill="var(--ink)"/>
+        <rect x="16" y="14" width="9.5" height="4" rx="2" fill="var(--spark)"/>
+      </svg>
+      latch
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a class="opt" href="#voice">Live voice</a>
+      <a class="opt" href="#limits">Limits</a>
+      <a href="https://github.com/okarin1511/latch">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero wrap">
+  <h1>Say a command. <span class="second">A hook you wrote runs.</span></h1>
+  <p class="lede">latch sits between speech and macOS. It matches the transcript onto <strong>hooks</strong> you registered
+    while the words are still arriving, and runs one only when it's sure: <strong>no model in the loop</strong>, the same answer
+    every time, tens of microseconds a decision, and a live view of every one.</p>
+  <div class="actions">
+    <a class="btn primary" href="https://github.com/okarin1511/latch#quickstart">Quickstart</a>
+    <a class="btn" href="https://github.com/okarin1511/latch">Source on GitHub</a>
+  </div>
+  <figure class="demo">
+    <img src="demo.svg" width="885" height="179" alt="latch listen ranking hooks while 'open safari' is spoken: open_app climbs from 0.325 to a commit at 'open saf', then the final utterance runs open -a Safari (dry run)">
+    <p>Real output: <code>latch listen</code> on the demo registry while "open safari" is still being spoken.</p>
+  </figure>
+</section>
+
+<section class="block wrap" id="how" aria-labelledby="how-h">
+  <h2 id="how-h">How it works</h2>
+  <p class="intro prose">Three pieces, all of them plain files and plain rules you can read.</p>
+  <div class="modes">
+    <div class="mode">
+      <h3>Hooks are JSON</h3>
+      <p>Shortcuts, shell, AppleScript, open-app and URL actions, with typed slots that fill from what you say.
+        Slot values are escaped for the action's kind, so speech can't break out into the shell.</p>
+<pre>{"id": "volume_set",
+ "kind": "osascript",
+ "action": "set volume output volume {n}",
+ "phrases": ["set volume to {n:int}"]}</pre>
+    </div>
+    <div class="mode">
+      <h3>Matching while you speak</h3>
+      <p>Token matching with prefix credit for the word still being spoken, one-edit typos, a phonetic key and slot
+        filling. Every score comes with the reason for it.</p>
+<pre><span class="p">$ </span>latch match "please open saf"
+<span class="ok">0.825 COMMIT</span> open_app  app=Safari
+  <span class="c">please:filler open:exact
+  saf&gt;{app}:prefix</span></pre>
+    </div>
+    <div class="mode">
+      <h3>Runs only what it's sure of</h3>
+      <p>Only the top hook, only at 0.8 or above, only when every slot is filled and nothing ties, and only on a finished
+        utterance. Destructive hooks always ask y/N.</p>
+<pre><span class="p">$ </span>latch check
+<span class="c">ERROR 'open safari': open_app and
+  shortcut.open_safari tie at 1.000;
+  refusing to guess</span></pre>
+    </div>
+  </div>
+</section>
+
+<section class="block wrap" id="voice" aria-labelledby="voice-h">
+  <h2 id="voice-h">Live voice is one command</h2>
+  <div class="two">
+    <div>
+      <p class="intro prose" style="margin-bottom:24px"><code>latch mic</code> runs whisper.cpp's <code>whisper-stream</code> on your
+        microphone, feeds it through the same pipeline as <code>latch listen</code>, and serves the live view from the same process.
+        It uses whisper-stream's VAD mode, so a command is final about a second after you stop talking and isn't cut in half by
+        a fixed window.</p>
+      <p class="prose" style="color:var(--ink-2)">No install at all? macOS dictation works too: <code>latch listen --final-lines</code>,
+        dictate, press Return. Any agent that prints text can pipe into <code>latch listen</code> or call <code>latch match --json</code>.</p>
+    </div>
+    <ol class="steps">
+      <li><p>Get latch and the demo hooks.</p>
+<pre>git clone https://github.com/okarin1511/latch
+cd latch &amp;&amp; bin/latch demo</pre></li>
+      <li><p>Get whisper.cpp and a model.</p>
+<pre>brew install whisper-cpp
+mkdir -p ~/.latch/models &amp;&amp; curl -L \
+  -o ~/.latch/models/ggml-base.en.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin</pre></li>
+      <li><p>Speak, pause, and watch it decide at <code>127.0.0.1:8060</code>.</p>
+<pre>bin/latch mic --dry-run</pre></li>
+    </ol>
+  </div>
+</section>
+
+<section class="block wrap" id="flint" aria-labelledby="flint-h">
+  <h2 id="flint-h">Written in Flint</h2>
+  <p class="intro prose">latch is plain Python. <a href="https://github.com/okarin1511/flintlang">Flint</a> compiles its matcher to
+    native code and runs everything else in CPython, with the same output either way; the tests check both, line for line.</p>
+  <div class="stats">
+    <div class="stat"><b>20 µs</b><span>to rank an utterance against 200 hooks, natively</span></div>
+    <div class="stat"><b>20x</b><span>faster than the CPython 3.13 it runs inside</span></div>
+    <div class="stat"><b>0</b><span>dependencies beyond Python 3.9+, and Flint is optional</span></div>
+  </div>
+  <p class="note">200 synthetic hooks by 1000 noisy utterances on an Apple M4 Pro; every runtime prints the same checksum.
+    Reproduce with <code>bin/latch bench</code>.</p>
+</section>
+
+<section class="block wrap" id="limits" aria-labelledby="limits-h">
+  <h2 id="limits-h">What it doesn't do yet</h2>
+  <ul class="limits prose">
+    <li><b>Barely tried on a live microphone.</b><span>Dictation has been used live, and <code>latch mic</code> starts and stops cleanly
+      against the real whisper-stream, but its defaults are reasoned from whisper-stream's source, not tuned on real speech yet.</span></li>
+    <li><b>No speech recognition of its own.</b><span><code>latch mic</code> runs whisper.cpp; otherwise pipe a transcript in.</span></li>
+    <li><b>macOS and English only.</b><span>The filler and number words are English, and actions are macOS's.</span></li>
+    <li><b>No hook-editing UI.</b><span>The JSON file is the interface. <code>latch sync</code> imports your Shortcuts.</span></li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>latch, Apache 2.0. Built on <a href="https://okarin1511.github.io/flintlang/">Flint</a>.</span>
+    <nav aria-label="Links">
+      <a href="https://github.com/okarin1511/latch">GitHub</a>
+      <a href="https://github.com/okarin1511/latch/blob/main/DESIGN.md">Design</a>
+      <a href="https://github.com/okarin1511/latch/tree/main/integrations/skyfall">Skyfall</a>
+      <a href="https://github.com/okarin1511/latch/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/okarin1511/latch/issues">Issues</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
