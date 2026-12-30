@@ -35,7 +35,7 @@ It's plain Python, run by [Flint](https://github.com/okarin1511/flintlang), my c
 Python at native speed with the same answers. latch is partly a stress test of Flint, so this README also reports how Flint held up.
 
 <p align="center">
-  <img src="docs/demo.svg" alt="latch listen ranking hooks while 'open safari' is spoken, then committing open_app with app=Safari" width="860">
+  <img src="docs/demo.svg" alt="latch listen ranking hooks while 'open safari' is spoken, then committing open_app with app=Safari" width="885">
 </p>
 
 ![latch serve: the live decision view, committing open_app with app=Safari on "please open saf"](docs/serve.png)
