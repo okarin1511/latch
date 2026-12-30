@@ -4,6 +4,7 @@
   latch run "<text>" [--dry-run]                    execute the top hook if it scores >= 0.8
   latch check [-v]                                  check every hook phrase runs its own hook
   latch listen [--dry-run] [--serve ADDR]           follow a streaming transcript on stdin, run hooks on final
+  latch mic [--dry-run] [--no-serve]                listen on the microphone through whisper.cpp's whisper-stream
   latch serve [-addr 127.0.0.1:8060]                live decision view (display only, never executes)
   latch demo [--force]                              write a demo registry of harmless hooks
   latch sync [--dry-run]                            add your macOS Shortcuts as suggested hooks
@@ -15,11 +16,14 @@ compiled natively through flintlang.jit when latch runs under `flint run`.
 """
 import argparse
 import atexit
+import collections
+import errno
 import json
 import os
 import plistlib
 import re
 import shlex
+import shutil
 import statistics
 import subprocess
 import sys
@@ -661,7 +665,7 @@ def cmd_listen(a):
     return follow(a, sys.stdin.fileno(), Forwarder(a.serve) if a.serve else None)
 
 
-def follow(a, fd, forward):
+def follow(a, fd, forward, name="listen"):
     """The listen loop: transcript stream on fd in, live decisions out, committed hooks run on final.
     `latch listen` reads stdin; `latch mic` reads whisper-stream's stdout."""
     eng = engine_for(a.registry)
@@ -670,7 +674,7 @@ def follow(a, fd, forward):
     ask = tty_asker(not a.no_tty)
     shown = None
     if live:
-        print(f"latch listen: {len(eng.hooks)} hooks, matcher {matcher_runtime()}"
+        print(f"latch {name}: {len(eng.hooks)} hooks, matcher {matcher_runtime()}"
               f"{', dry run' if a.dry_run else ''}. Ctrl-C to stop.", flush=True)
     try:
         for text, final in utterances(hypotheses(fd), a.final_lines):
@@ -699,6 +703,140 @@ def follow(a, fd, forward):
     if live and shown:
         print()
     return 0
+
+
+# ---------------------------------------------------------------- mic
+
+MODEL_NAME = "ggml-base.en.bin"
+MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + MODEL_NAME
+# whisper-stream's VAD mode: it transcribes once you pause, so a command ends (and runs) about a second
+# after you stop speaking, instead of at the next fixed window boundary. 3 s holds a spoken command and
+# keeps one transcription from reaching back into the previous one. README "Feeding it real speech".
+WHISPER_ARGS = ["--step", "0", "--length", "3000"]
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def tilde(path):
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path == home or path.startswith(home + os.sep) else path
+
+
+def find_whisper(flag):
+    """--whisper, $LATCH_WHISPER, whisper-stream on PATH, then the usual whisper.cpp checkouts."""
+    for path in (flag, os.environ.get("LATCH_WHISPER")):
+        if path:
+            path = os.path.expanduser(path)
+            if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+                raise LatchError(f"{path} isn't an executable whisper-stream")
+            return path
+    found = shutil.which("whisper-stream")
+    if found:
+        return found
+    for d in ("~/whisper.cpp", os.path.join(HERE, "..", "whisper.cpp"), "~/src/whisper.cpp"):
+        path = os.path.normpath(os.path.join(os.path.expanduser(d), "build", "bin", "whisper-stream"))
+        if os.access(path, os.X_OK):
+            return path
+    raise LatchError("whisper-stream not found (looked at $LATCH_WHISPER, PATH, ~/whisper.cpp and ../whisper.cpp). Install it:\n"
+                     "  brew install whisper-cpp\n"
+                     "or build it from a whisper.cpp checkout (needs SDL2: brew install sdl2):\n"
+                     "  cmake -B build -DWHISPER_SDL2=ON && cmake --build build -j --config Release\n"
+                     "then run latch mic again, or point $LATCH_WHISPER or --whisper at build/bin/whisper-stream")
+
+
+def find_model(flag, whisper):
+    """--model, $LATCH_WHISPER_MODEL, models/ggml-base.en.bin in the checkout whisper-stream was built
+    in, then ~/.latch/models."""
+    how = (f"Download it:\n  mkdir -p ~/.latch/models && curl -L -o ~/.latch/models/{MODEL_NAME} {MODEL_URL}\n"
+           f"or, in a whisper.cpp checkout: sh ./models/download-ggml-model.sh base.en")
+    for path in (flag, os.environ.get("LATCH_WHISPER_MODEL")):
+        if path:
+            path = os.path.expanduser(path)
+            if not os.path.isfile(path):
+                raise LatchError(f"no whisper model at {path}. {how}")
+            return path
+    d = os.path.dirname(os.path.realpath(whisper))
+    for _ in range(4):  # build/bin/whisper-stream -> the checkout's models/
+        path = os.path.join(d, "models", MODEL_NAME)
+        if os.path.isfile(path):
+            return path
+        d = os.path.dirname(d)
+    path = os.path.expanduser(os.path.join("~", ".latch", "models", MODEL_NAME))
+    if os.path.isfile(path):
+        return path
+    raise LatchError(f"no whisper model ({MODEL_NAME} next to {tilde(whisper)} or in ~/.latch/models). {how}")
+
+
+def whisper_failure(rc, log, model):
+    """One line saying why whisper-stream stopped, from its exit code and the end of its log."""
+    text = "\n".join(log)
+    if "audio.init() failed" in text or "couldn't open an audio device" in text:
+        term = {"Apple_Terminal": "Terminal", "iTerm.app": "iTerm", "vscode": "Visual Studio Code",
+                "ghostty": "Ghostty", "WezTerm": "WezTerm"}.get(os.environ.get("TERM_PROGRAM", ""), "your terminal app")
+        return ("whisper-stream couldn't open the microphone. Allow it in System Settings > Privacy & Security > "
+                f"Microphone (turn on {term}), then quit and reopen {term}. latch mic -v shows whisper-stream's log")
+    if "failed to initialize whisper context" in text:
+        return f"whisper-stream couldn't load the model {tilde(model)}; is it a ggml whisper model? (latch mic -v for its log)"
+    last = next((l.strip() for l in reversed(log) if l.strip()), "no output")
+    return f"whisper-stream exited with status {rc}: {last}"
+
+
+def cmd_mic(a):
+    whisper = find_whisper(a.whisper)
+    model = find_model(a.model, whisper)
+    forward = None
+    if not a.no_serve:
+        forward = Forwarder(a.serve)  # checks the address
+        try:
+            httpd, _ = start_serve(a.registry, a.serve)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:
+                raise LatchError(f"can't start the live view on {a.serve}: {e.strerror}") from None
+            print(f"latch mic: {a.serve} is in use; sending the transcript to the latch serve there", flush=True)
+        else:
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            print(f"latch mic: live view at http://127.0.0.1:{httpd.server_address[1]}/", flush=True)
+    extra = a.whisper_args[1:] if a.whisper_args[:1] == ["--"] else a.whisper_args
+    cmd = [whisper, "-m", model, *WHISPER_ARGS, *extra]
+    print(f"latch mic: {tilde(whisper)} with {os.path.basename(model)}; speak, then pause for a moment", flush=True)
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as e:
+        raise LatchError(f"can't run {tilde(whisper)}: {e.strerror}") from None
+    log = collections.deque(maxlen=40)  # the end of whisper-stream's stderr, to say why it stopped
+
+    def drain():
+        for raw in proc.stderr:
+            line = raw.decode("utf-8", "replace")
+            log.append(line)
+            if a.verbose:
+                sys.stderr.write(line)
+                sys.stderr.flush()
+
+    errs = threading.Thread(target=drain, daemon=True)
+    errs.start()
+    stopped = False  # we stopped it (Ctrl-C), rather than it exiting on its own
+    try:
+        follow(a, proc.stdout.fileno(), forward, name="mic")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            try:
+                proc.wait(timeout=1)  # its stdout ended, or it got the terminal's Ctrl-C too: it exits by itself
+            except subprocess.TimeoutExpired:
+                stopped = True
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            errs.join(timeout=2)
+        except KeyboardInterrupt:  # a second Ctrl-C while stopping
+            proc.kill()
+    rc = proc.wait()
+    if stopped or rc in (0, -2, -15):  # its own clean exit, or the Ctrl-C the terminal sent it too
+        return 0
+    raise LatchError(whisper_failure(rc, list(log), model))
 
 
 DEMO = {
@@ -1045,6 +1183,18 @@ def main(argv):
     p.add_argument("--serve", metavar="127.0.0.1:PORT", help="also stream every update to that latch serve's live view")
     p.add_argument("--no-tty", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--front", metavar="APP", help="frontmost app for scoped hooks (name and/or bundle id, comma-separated; default: ask macOS)")
+    p = sub.add_parser("mic", help="listen on the microphone (whisper.cpp's whisper-stream), with the live view")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--serve", metavar="127.0.0.1:PORT", default="127.0.0.1:8060", help="where the live view runs (default 127.0.0.1:8060)")
+    p.add_argument("--no-serve", action="store_true", help="no live view, just the terminal")
+    p.add_argument("--model", metavar="PATH", help="whisper ggml model (default $LATCH_WHISPER_MODEL, or ggml-base.en.bin next to whisper-stream)")
+    p.add_argument("--whisper", metavar="PATH", help="whisper-stream binary (default $LATCH_WHISPER, PATH, or a whisper.cpp checkout)")
+    p.add_argument("-v", "--verbose", action="store_true", help="show whisper-stream's log")
+    p.add_argument("-k", type=int, default=matcher.TOPK, help="candidates to show")
+    p.add_argument("--front", metavar="APP", help="frontmost app for scoped hooks (name and/or bundle id, comma-separated; default: ask macOS)")
+    p.add_argument("--no-tty", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("whisper_args", nargs="*", metavar="-- WHISPER-ARGS", help="extra whisper-stream options after --, e.g. -- --step 500 --length 5000")
+    p.set_defaults(final_lines=False)
     p = sub.add_parser("serve", help="live decision view on 127.0.0.1")
     p.add_argument("-addr", "--addr", default="127.0.0.1:8060")
     p = sub.add_parser("demo", help="write the demo registry")
@@ -1058,7 +1208,7 @@ def main(argv):
     p.add_argument("--repeat", type=int, default=5)
     a = ap.parse_args(argv)
     a.registry = a.registry or default_registry_path()
-    cmds = {"match": cmd_match, "run": cmd_run, "check": cmd_check, "listen": cmd_listen, "serve": cmd_serve, "demo": cmd_demo,
+    cmds = {"match": cmd_match, "run": cmd_run, "check": cmd_check, "listen": cmd_listen, "mic": cmd_mic, "serve": cmd_serve, "demo": cmd_demo,
             "sync": cmd_sync, "bench": cmd_bench}
     try:
         return cmds[a.cmd](a)
