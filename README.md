@@ -10,6 +10,7 @@
 <h3 align="center">Say a command, and a hook you wrote runs. No model in the loop.</h3>
 
 <p align="center">
+  <a href="https://github.com/okarin1511/latch/actions/workflows/ci.yml"><img src="https://github.com/okarin1511/latch/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
   <img src="https://img.shields.io/badge/platform-macOS-lightgrey" alt="macOS">
   <img src="https://img.shields.io/badge/python-3.9%2B-blue" alt="Python 3.9+">
