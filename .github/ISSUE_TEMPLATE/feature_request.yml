@@ -1,0 +1,22 @@
+name: Feature request
+description: A hook kind, slot type, input format or integration latch should support.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you want to say, and what should happen
+      description: Example utterances and the action you want them to run.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What latch does today
+      description: Why the current hooks, slots or `listen` formats don't cover it.
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to build this (I'll wait until we've agreed on it here)

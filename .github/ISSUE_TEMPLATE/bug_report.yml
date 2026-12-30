@@ -1,0 +1,39 @@
+name: Bug report
+description: latch matched, ran or refused something it shouldn't have, or gives different answers under Flint and python3.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If transcript text can run something it shouldn't, don't file it here: use a private security
+        advisory instead (see CONTRIBUTING.md).
+  - type: textarea
+    id: hook
+    attributes:
+      label: The hook(s) involved
+      description: The registry entries, trimmed to what matters.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What you ran and what latch printed
+      description: Ideally `bin/latch match --json "<text>"` (add `--final` for a finished utterance) or the `listen` lines.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: macOS version, `python3 --version`, the latch commit, and the Flint version or commit (or "no Flint").
+      placeholder: macOS 27.2, Python 3.13.1, latch 6fa009c, flintlang 0.1.1
+    validations:
+      required: true
