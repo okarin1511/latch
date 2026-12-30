@@ -109,6 +109,7 @@ make a note, open Downloads and say the time. Nothing deletes or sends.
 | --- | --- |
 | `latch match "<text>" [--final] [--json] [-k N]` | Ranks every hook. Without `--final` the last word may still be in progress and gets prefix credit. `-` reads one transcript per line from stdin. |
 | `latch run "<text>" [--dry-run]` | Runs the top hook only if it commits (as a finished utterance). If two hooks tie at the top, it refuses. A destructive hook always asks y/N on stdin. |
+| `latch check [-v]` | Says every phrase of every hook, with sample slot values, and checks it runs that hook: no tie, no other hook winning, no action slot a phrase leaves out. Also flags close calls, where another hook scores 0.8 or more on the same words. Exits 1 on an error. Run it after editing the registry or `latch sync`. |
 | `latch listen [--dry-run] [--final-lines] [--serve ADDR] [--front APP]` | Follows a streaming transcript on stdin and shows the live decision. Runs a hook only when an utterance is final and its top hook commits. Destructive hooks confirm on the terminal, not stdin, and are refused when there's no terminal. |
 | `latch serve [-addr 127.0.0.1:8060]` | The live view above. Type into it, or stream a transcript in with `latch listen --serve`. Binds 127.0.0.1 only, checks the Host header, never executes anything. |
 | `latch demo [--force]` | Writes the demo registry. Won't overwrite an existing one without `--force`. |
@@ -142,6 +143,19 @@ The registry lives at `~/.latch/commands.json` (or `./commands.json` when HOME i
 | `action` | `{name}` is replaced with the slot value, escaped for the kind: shell-quoted for `shell`, AppleScript-escaped for `osascript`, percent-encoded for `url`. |
 | `destructive` | `true` means latch asks y/N before running it, every time. |
 | `front` | Optional. `["Safari", "com.google.Chrome"]` scopes the hook to those frontmost apps (names or bundle ids), like a per-app entry in Skyfall's `keymap.json`. When a scoped and an unscoped hook tie, the scoped one wins. latch asks macOS which app is in front (`lsappinfo`, no permissions needed) only when some hook is scoped; `--front APP` overrides it. |
+
+Before trusting a registry, run `bin/latch check`. For example, a synced Shortcut called "Open
+Safari" ties with `open {app:appname}` on "open safari", so latch would refuse it every time:
+
+```
+$ bin/latch --registry tests/check.json check
+ERROR shortcut.open_safari 'open safari': open_app and shortcut.open_safari tie at 1.000; refusing to guess
+WARN  shortcut.open_safari 'run open safari': close call: open_app scores 0.800 on it too
+ERROR volume_set           'max volume': commits, but the action can't be built: volume_set: slot(s) n not filled
+WARN  night_mode           'night mode': close call: nite_light scores 0.900 on it too
+WARN  nite_light           'nite mode': close call: night_mode scores 0.900 on it too
+7 hooks, 10 phrases: 5 ok, 3 close calls, 2 errors
+```
 
 `"scan_apps": false` at the top level turns off the app scan, which keeps tests deterministic.
 `latch sync` marks every hook it imports `destructive: true`, because a Shortcut can do anything;
@@ -301,7 +315,7 @@ Every check runs under both `flint run` and `python3`. The two outputs must be i
 match the golden files in `tests/expected/`.
 
 <details>
-<summary><b>What the 21 checks cover</b></summary>
+<summary><b>What the 22 checks cover</b></summary>
 
 - `tests/cases/*.case` through the whole-program build: ranking, prefix credit, fuzzy and phonetic
   matches, slot filling (including several slots in one phrase), free text on partial input, unicode,
@@ -313,6 +327,8 @@ match the golden files in `tests/expected/`.
 - `latch listen`: plain partials, `\r`-rewritten lines, JSON lines, both whisper-stream formats (from a
   file, and replayed live step by step), and a destructive hook with no terminal to confirm on.
 - `latch sync`: a fixed list of Shortcut names into phrases.
+- `latch check`: seeded registry problems (a tie, an action slot a phrase can't fill, an app slot with
+  no apps, near misses) are found, and the other test registries come out clean.
 - `latch serve`: the same JSON under both, the page, a foreign Host header rejected, nothing but
   127.0.0.1 bound. Both whisper fixtures stream through `listen --serve`, and an `/api/events` listener
   must get every update, in order. The transcript endpoint must refuse text/plain, a cross-site Origin

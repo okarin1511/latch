@@ -92,3 +92,9 @@ Flint is Aseem's language: Python syntax compiled to native C++. The typed subse
 - `latch sync` splits CamelCase names; `--names-from FILE` for offline use and tests.
 - Tests for serve, listen and sync; a check that the python3 side really is plain CPython.
 - The repo now lives on GitHub (private) and commits are small and pushed as they land.
+
+## v0.2
+
+- `latch check`: every phrase of every hook is said with sample slot values and must run that hook
+  (no tie, no other hook winning, no action slot left unfilled); close calls (another hook >= 0.8)
+  are warnings. Nothing executes. A test with seeded registry problems.
