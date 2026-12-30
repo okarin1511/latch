@@ -14,7 +14,7 @@ Two product ideas this must demonstrate:
 
 Flint is Aseem's language: Python syntax compiled to native C++. The typed subset compiles whole; everything else runs hybrid in CPython with per-function native JIT.
 
-- Binary (verified working): `flint` from https://github.com/okarin1511/flintlang (local clone: `~/Documents/Hackerman/flintlang/packages/flint/bin/flint`) — `flint run app.py`, `flint build`, `flint emit` (shows generated C++).
+- Binary (verified working): `flint` from https://github.com/okarin1511/flintlang (in a checkout: `packages/flint/bin/flint`) — `flint run app.py`, `flint build`, `flint emit` (shows generated C++).
 - **Read the language reference FIRST**: `packages/flint/src/flintlang/FLINT.md` in flintlang.
 - Flint's own test convention: a program must print the same under `flint run` as under `python3`.
 - Architecture rule: the **hot path (the matcher) must sit in Flint's typed subset** so it compiles natively — pure functions over lists/strings/ints, no exotic objects. OS integration (subprocess to `shortcuts`/`osascript`/`open`) and the HTTP server may use hybrid/CPython fallback; exercising hybrid mode is part of the test.
