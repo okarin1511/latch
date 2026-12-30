@@ -92,8 +92,9 @@ done
 check confirm "$out/c.flint" "$out/c.py"
 
 # listen: a growing transcript (plain partials, blank line = final, JSON lines), \r-rewritten
-# partials, and a destructive hook with no terminal to confirm on (must not run).
-for t in "listen.txt --dry-run" "listen_cr.txt --dry-run --final-lines" "listen_exec.txt --no-tty"; do
+# partials, a destructive hook with no terminal to confirm on (must not run), and streams that end
+# without a newline, plain and \r-rewritten (the pending utterance is final either way).
+for t in "listen.txt --dry-run" "listen_cr.txt --dry-run --final-lines" "listen_exec.txt --no-tty" "listen_eof.txt --dry-run" "listen_cr_eof.txt --dry-run"; do
   set -- $t; f=$1; shift
   bin/latch --registry $R listen "$@" < "tests/$f" >> "$out/l.flint" 2>&1; echo "exit $?" >> "$out/l.flint"
   LATCH_CPYTHON=1 bin/latch --registry $R listen "$@" < "tests/$f" >> "$out/l.py" 2>&1; echo "exit $?" >> "$out/l.py"

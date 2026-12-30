@@ -1,0 +1,5 @@
+open saf
+open safari
+
+{"text": "set volume to", "final": false}
+{"text": "set volume to thirty", "final": false}

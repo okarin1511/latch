@@ -611,6 +611,8 @@ def utterances(pieces, final_lines):
         final = final_lines and end == "\n"
         heard = "" if final else text
         yield text, final
+    if heard:
+        yield heard, True  # the stream ended mid-utterance, with no newline to say so
 
 
 def tty_asker(enabled):

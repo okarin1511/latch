@@ -44,3 +44,19 @@ final 'run the probe listen'       probe 1.000 COMMIT word=listen  |  web_search
      destructive, and there's no terminal to confirm on
      not run
 exit 0
+  ... 'open saf'                   open_app 0.825 COMMIT app=Safari  |  downloads 0.400  |  quit_app 0.260
+  ... 'open safari'                open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
+final 'open safari'                open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
+  -> open_app (1.000; app=Safari): open -a Safari
+     dry run: not executed
+  ... 'set volume to'              volume_set 0.697 maybe  |  volume_up 0.400  |  volume_down 0.400
+  ... 'set volume to thirty'       volume_set 1.000 COMMIT n=30  |  volume_up 0.333  |  volume_down 0.333
+final 'set volume to thirty'       volume_set 1.000 COMMIT n=30  |  volume_up 0.333  |  volume_down 0.333
+  -> volume_set (1.000; n=30): osascript -e 'set volume output volume 30'
+     dry run: not executed
+exit 0
+  ... 'open sa'                    open_app 0.783 maybe app=Safari  |  downloads 0.400  |  quit_app 0.227
+  ... 'open saf'                   open_app 0.825 COMMIT app=Safari  |  downloads 0.400  |  quit_app 0.260
+final 'open saf'                   open_app 0.400  |  downloads 0.400
+  -> no hook reaches 0.8 for 'open saf' (best: open_app at 0.400); nothing run
+exit 0
