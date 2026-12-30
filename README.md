@@ -1,4 +1,9 @@
-<h1 align="center">latch</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="latch" width="240" height="72">
+  </picture>
+</p>
 
 <h3 align="center">Say a command, and a hook you wrote runs. No model in the loop.</h3>
 
@@ -8,6 +13,7 @@
   <img src="https://img.shields.io/badge/python-3.9%2B-blue" alt="Python 3.9+">
   <a href="https://github.com/okarin1511/flintlang"><img src="https://img.shields.io/badge/written%20in-Flint-orange" alt="Written in Flint"></a>
   <img src="https://img.shields.io/badge/dependencies-none-brightgreen" alt="No dependencies">
+  <img src="https://img.shields.io/badge/status-v0.1%2C%20early-orange" alt="v0.1, early">
 </p>
 
 <p align="center">
@@ -27,6 +33,10 @@ gives the same answer every time, and you can watch it being made.
 
 It's plain Python, run by [Flint](https://github.com/okarin1511/flintlang), my compiler that runs
 Python at native speed with the same answers. latch is partly a stress test of Flint, so this README also reports how Flint held up.
+
+<p align="center">
+  <img src="docs/demo.svg" alt="latch listen ranking hooks while 'open safari' is spoken, then committing open_app with app=Safari" width="860">
+</p>
 
 ![latch serve: the live decision view, committing open_app with app=Safari on "please open saf"](docs/serve.png)
 
