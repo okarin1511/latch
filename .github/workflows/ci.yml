@@ -6,17 +6,11 @@ on:
 
 jobs:
   test:
-    # The suite doesn't touch macOS itself (dry runs, test registries without the app scan, a
-    # stand-in whisper-stream), so Linux runs it on every change. macOS is where latch is used; its
-    # hosted runners are often slow to start, so that job is informational.
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    # macOS only: the suite looks up real app bundles (Safari, Calculator) for the frontmost-app and
+    # Skyfall checks, and compiles the Swift client against Foundation's URLRequest. On Linux those
+    # three checks can't pass. Not a required check; main's protection doesn't wait for it.
+    runs-on: macos-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
