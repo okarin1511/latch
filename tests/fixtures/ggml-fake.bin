@@ -1,0 +1,1 @@
+Not a model: tests/fake_whisper.sh is given this path and never reads it.

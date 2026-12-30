@@ -7,6 +7,7 @@
 #   4. destructive confirm       (a harmless probe hook: declined must not run, accepted must)
 #      latch check             (every hook phrase runs its own hook; seeded registry problems)
 #   5. latch listen            (streaming transcript in, decisions out; dry run + refused destructive)
+#      latch mic               (a stand-in whisper-stream feeding the same pipeline; its errors)
 #   6. latch serve             (API answers, page, Host guard, 127.0.0.1 only; streamed transcripts)
 #      Skyfall adapter         (same decisions under both; the Swift side decodes them)
 #   7. bench checksum            (same ranking on 300 synthetic utterances, whole-native vs python3)
@@ -108,6 +109,33 @@ done
 "$PY" tests/feed.py tests/fixtures/whisper_sliding.txt | bin/latch --registry $R listen --dry-run >> "$out/w.flint" 2>&1
 "$PY" tests/feed.py tests/fixtures/whisper_sliding.txt | LATCH_CPYTHON=1 bin/latch --registry $R listen --dry-run >> "$out/w.py" 2>&1
 check listen_whisper "$out/w.flint" "$out/w.py"
+
+# mic: whisper-stream started as a subprocess, its output through the listen pipeline. A stand-in
+# (tests/fake_whisper.sh) replays the recorded sessions, so no microphone is needed. Also: the
+# arguments it gets, the model found in the checkout it lives in, and one-line errors for a microphone
+# it can't open, a model it can't load and a model that isn't there.
+mic() {  # output file, then latch mic arguments
+  o=$1; shift
+  bin/latch --registry $R mic --no-serve "$@" >> "$o.flint" 2>&1; echo "exit $?" >> "$o.flint"
+  LATCH_CPYTHON=1 bin/latch --registry $R mic --no-serve "$@" >> "$o.py" 2>&1; echo "exit $?" >> "$o.py"
+}
+: > "$out/mic.flint"; : > "$out/mic.py"
+for f in whisper_vad whisper_sliding; do
+  LATCH_WHISPER=tests/fake_whisper.sh LATCH_WHISPER_MODEL=tests/fixtures/ggml-fake.bin \
+    FAKE_WHISPER_FIXTURE=tests/fixtures/$f.txt mic "$out/mic" --dry-run
+done
+LATCH_WHISPER=tests/fake_whisper.sh LATCH_WHISPER_MODEL=tests/fixtures/ggml-fake.bin mic "$out/mic" -v -- --step 500 --length 5000
+mkdir -p "$out/wc/build/bin" "$out/wc/models"; cp tests/fake_whisper.sh "$out/wc/build/bin/whisper-stream"
+: > "$out/wc/models/ggml-base.en.bin"
+: > "$out/mw.flint"; : > "$out/mw.py"
+mic "$out/mw" -v --whisper "$out/wc/build/bin/whisper-stream"
+sed "s|$out|OUT|g" "$out/mw.flint" >> "$out/mic.flint"; sed "s|$out|OUT|g" "$out/mw.py" >> "$out/mic.py"
+for fail in mic model; do
+  LATCH_WHISPER=tests/fake_whisper.sh LATCH_WHISPER_MODEL=tests/fixtures/ggml-fake.bin TERM_PROGRAM=Apple_Terminal \
+    FAKE_WHISPER_FAIL=$fail mic "$out/mic" --dry-run
+done
+LATCH_WHISPER=tests/fake_whisper.sh mic "$out/mic" --model tests/fixtures/no-such-model.bin
+check mic "$out/mic.flint" "$out/mic.py"
 
 # sync: Shortcut names (CamelCase, accents, emoji) become spoken phrases
 bin/latch --registry $R sync --dry-run --names-from tests/shortcuts.txt > "$out/s.flint" 2>&1
