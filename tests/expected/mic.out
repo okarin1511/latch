@@ -41,49 +41,9 @@ final 'What time is it?'           what_time 1.000 COMMIT  |  new_note 0.617  | 
 exit 0
 latch mic: tests/fake_whisper.sh with ggml-fake.bin; speak, then pause for a moment
 fake whisper-stream: -m fixtures/ggml-fake.bin --step 0 --length 3000 --step 500 --length 5000
-  ... 'Open'                       open_app 0.500 maybe  |  downloads 0.500
-  ... 'Open Safari.'               open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
-final 'Open Safari.'               open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
-  -> open_app (1.000; app=Safari): open -a Safari
-     dry run: not executed
-  ... 'Set the'                    volume_set 0.303  |  mute 0.107  |  unmute 0.107
-  ... 'Set the volume to'          volume_set 0.697 maybe  |  volume_up 0.400  |  volume_down 0.400
-final 'Set the volume to 30.'      volume_set 1.000 COMMIT n=30  |  probe 0.342  |  volume_up 0.333
-  -> volume_set (1.000; n=30): osascript -e 'set volume output volume 30'
-     dry run: not executed
-  ... 'New note'                   new_note 0.500 maybe  |  open_app 0.320  |  quit_app 0.320
-  ... 'New note about the'         new_note 0.850 maybe text=the  |  open_app 0.283  |  quit_app 0.283
-final 'New note about the launch plan.' new_note 1.000 COMMIT text=the launch plan.  |  probe 0.271  |  web_search 0.255
-  -> new_note (1.000; text=the launch plan.): osascript -e 'tell application "Notes" to make new note with properties {body:"the launch plan."}'
-     dry run: not executed
-  ... "What's the"                 what_time 0.212  |  mute 0.107  |  unmute 0.107
-  ... 'What time is it?'           what_time 1.000 COMMIT  |  new_note 0.617  |  volume_up 0.222
-final 'What time is it?'           what_time 1.000 COMMIT  |  new_note 0.617  |  volume_up 0.222
-  -> what_time (1.000): /bin/sh -c 'date '"'"'+%A %d %B, %H:%M'"'"''
-     dry run: not executed
 exit 0
-latch mic: OUT/wc/build/bin/whisper-stream with ggml-fake.bin; speak, then pause for a moment
-fake whisper-stream: -m fixtures/ggml-fake.bin --step 0 --length 3000
-  ... 'Open'                       open_app 0.500 maybe  |  downloads 0.500
-  ... 'Open Safari.'               open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
-final 'Open Safari.'               open_app 1.000 COMMIT app=Safari  |  quit_app 0.400  |  downloads 0.400
-  -> open_app (1.000; app=Safari): open -a Safari
-     dry run: not executed
-  ... 'Set the'                    volume_set 0.303  |  mute 0.107  |  unmute 0.107
-  ... 'Set the volume to'          volume_set 0.697 maybe  |  volume_up 0.400  |  volume_down 0.400
-final 'Set the volume to 30.'      volume_set 1.000 COMMIT n=30  |  probe 0.342  |  volume_up 0.333
-  -> volume_set (1.000; n=30): osascript -e 'set volume output volume 30'
-     dry run: not executed
-  ... 'New note'                   new_note 0.500 maybe  |  open_app 0.320  |  quit_app 0.320
-  ... 'New note about the'         new_note 0.850 maybe text=the  |  open_app 0.283  |  quit_app 0.283
-final 'New note about the launch plan.' new_note 1.000 COMMIT text=the launch plan.  |  probe 0.271  |  web_search 0.255
-  -> new_note (1.000; text=the launch plan.): osascript -e 'tell application "Notes" to make new note with properties {body:"the launch plan."}'
-     dry run: not executed
-  ... "What's the"                 what_time 0.212  |  mute 0.107  |  unmute 0.107
-  ... 'What time is it?'           what_time 1.000 COMMIT  |  new_note 0.617  |  volume_up 0.222
-final 'What time is it?'           what_time 1.000 COMMIT  |  new_note 0.617  |  volume_up 0.222
-  -> what_time (1.000): /bin/sh -c 'date '"'"'+%A %d %B, %H:%M'"'"''
-     dry run: not executed
+latch mic: OUT/wc/build/bin/whisper-stream with ggml-base.en.bin; speak, then pause for a moment
+fake whisper-stream: -m models/ggml-base.en.bin --step 0 --length 3000
 exit 0
 latch mic: tests/fake_whisper.sh with ggml-fake.bin; speak, then pause for a moment
 latch: error: whisper-stream couldn't open the microphone. Allow it in System Settings > Privacy & Security > Microphone (turn on Terminal), then quit and reopen Terminal. latch mic -v shows whisper-stream's log

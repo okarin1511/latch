@@ -125,14 +125,11 @@ for f in whisper_vad whisper_sliding; do
   LATCH_WHISPER=tests/fake_whisper.sh LATCH_WHISPER_MODEL=tests/fixtures/ggml-fake.bin \
     FAKE_WHISPER_FIXTURE=tests/fixtures/$f.txt mic "$out/mic" --dry-run
 done
-# --dry-run: these two check the arguments and the model, not execution. Without it the replayed
-# utterances run their hooks for real, and "new note about ..." makes a note whose id differs between
-# the flint and CPython runs, so the check can never pass.
-LATCH_WHISPER=tests/fake_whisper.sh LATCH_WHISPER_MODEL=tests/fixtures/ggml-fake.bin mic "$out/mic" --dry-run -v -- --step 500 --length 5000
+LATCH_WHISPER=tests/fake_whisper.sh LATCH_WHISPER_MODEL=tests/fixtures/ggml-fake.bin mic "$out/mic" -v -- --step 500 --length 5000
 mkdir -p "$out/wc/build/bin" "$out/wc/models"; cp tests/fake_whisper.sh "$out/wc/build/bin/whisper-stream"
 : > "$out/wc/models/ggml-base.en.bin"
 : > "$out/mw.flint"; : > "$out/mw.py"
-mic "$out/mw" --dry-run -v --whisper "$out/wc/build/bin/whisper-stream"
+mic "$out/mw" -v --whisper "$out/wc/build/bin/whisper-stream"
 sed "s|$out|OUT|g" "$out/mw.flint" >> "$out/mic.flint"; sed "s|$out|OUT|g" "$out/mw.py" >> "$out/mic.py"
 for broken in mic model; do
   LATCH_WHISPER=tests/fake_whisper.sh LATCH_WHISPER_MODEL=tests/fixtures/ggml-fake.bin TERM_PROGRAM=Apple_Terminal \
